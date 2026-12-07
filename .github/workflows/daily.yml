@@ -1,0 +1,67 @@
+name: daily-report
+
+# 매일 07:00 KST: 관심 단지 최근 3개월 매매·전월세 갱신 -> 지표 -> docs/index.html -> 커밋
+# 필요한 Secrets: DATA_GO_KR_KEY (필수), KAKAO_JS_KEY (선택: 카카오맵으로 그리기)
+# GitHub Pages 로 보려면: Settings > Pages > Source = GitHub Actions, 그리고 Variables 에 ENABLE_PAGES=true
+
+on:
+  schedule:
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: daily-report
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 매매·전월세 갱신 + 리포트
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
+        run: python -m aptscreen daily
+      - name: 변경분 커밋
+        run: |
+          git config user.name "apt-report-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data docs
+          git diff --cached --quiet || git commit -m "data: 관심 단지 실거래 갱신 $(TZ=Asia/Seoul date +%F)"
+          git push
+      - name: 리포트 파일 첨부 (Actions 실행 화면에서 내려받기)
+        uses: actions/upload-artifact@v4
+        with:
+          name: report
+          path: docs/index.html
+          retention-days: 14
+
+  pages:
+    needs: update
+    if: vars.ENABLE_PAGES == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deploy
+        uses: actions/deploy-pages@v4

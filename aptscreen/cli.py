@@ -1,0 +1,312 @@
+"""명령행 진입점: python -m aptscreen <doctor|regions|sync|screen|watch|track>"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+from . import pipeline as P
+from . import report as RP
+from . import tracker as TR
+from .kakao import Kakao
+from .kapt import Kapt
+from .molit import Molit
+from .reb import Reb
+from .util import KV, QuotaExceeded, current_ym, load_config, load_env, ym_range
+
+
+def load_api_txt() -> None:
+    """.env 가 없으면 상위 폴더의 API.txt(사용자가 정리한 키 메모)에서 키를 읽는다. 화면/로그에 출력하지 않음."""
+    import re
+    for p in (Path("API.txt"), Path("..") / "API.txt"):
+        if not p.exists():
+            continue
+        t = p.read_text(encoding="utf-8", errors="ignore")
+        m = re.search(r"일반 인증키\s*\n\s*([0-9A-Za-z%+/=]{40,})", t)
+        if m:
+            os.environ.setdefault("DATA_GO_KR_KEY", m.group(1).strip())
+        m = re.search(r"REST API 키\s*[:：]\s*([0-9a-fA-F]{32})", t)
+        if m:
+            os.environ.setdefault("KAKAO_REST_KEY", m.group(1).strip())
+        return
+
+
+def need(name: str) -> str:
+    v = os.environ.get(name, "").strip()
+    if not v:
+        sys.exit(f"환경변수 {name} 가 없습니다. .env 파일(.env.example 참고) 또는 GitHub Secrets 에 설정하세요.")
+    return v
+
+
+class Ctx:
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self.kv = KV(Path(cfg["paths"]["cache"]) / "cache.sqlite")
+
+    def kakao(self) -> Kakao:
+        q = self.cfg["quota"]
+        return Kakao(need("KAKAO_REST_KEY"), self.kv, {"kakao": q["kakao_daily"], "kakao_walk": q["kakao_walk_daily"]})
+
+    def rent(self) -> Molit:
+        from .molit import RENT_URL
+        return Molit(need("DATA_GO_KR_KEY"), self.kv, self.cfg["paths"]["cache"],
+                     self.cfg.get("molit_rent", {}).get("url", RENT_URL), self.cfg["quota"]["molit_daily"], kind="rent")
+
+    def molit(self) -> Molit:
+        return Molit(need("DATA_GO_KR_KEY"), self.kv, self.cfg["paths"]["cache"], self.cfg["molit"]["url"],
+                     self.cfg["quota"]["molit_daily"])
+
+    def reb(self) -> Reb | None:
+        if not self.cfg.get("reb", {}).get("enabled", True):
+            return None
+        return Reb(need("DATA_GO_KR_KEY"), self.kv, self.cfg["quota"].get("reb_daily", 9000))
+
+    def kapt(self) -> Kapt | None:
+        if not self.cfg["kapt"]["enabled"]:
+            return None
+        return Kapt(need("DATA_GO_KR_KEY"), self.kv, self.cfg)
+
+
+def regions_for(ctx: Ctx, kakao: Kakao):
+    data = ctx.cfg["paths"]["data"]
+    sg = P.load_sigungu(data)
+    shuttle = P.load_shuttle(data, kakao)
+    wp = P.workplace_xy(ctx.cfg, kakao)
+    ctx.center = P.center_xy(ctx.cfg, kakao)
+    reg = P.select_regions(ctx.cfg, kakao, sg, shuttle, ctx.center)
+    return sg, shuttle, wp, reg
+
+
+# ------------------------------------------------------------------ commands
+def cmd_regions(ctx: Ctx, a):
+    kakao = ctx.kakao()
+    _, shuttle, wp, reg = regions_for(ctx, kakao)
+    out = Path(ctx.cfg["paths"]["output"])
+    out.mkdir(exist_ok=True)
+    reg.to_csv(out / "regions.csv", index=False, encoding="utf-8-sig")
+    print(f"직장 좌표: lat={wp[0]:.5f}, lon={wp[1]:.5f}  / 셔틀 정류장 {len(shuttle)}개 로드")
+    print(reg.to_string(index=False))
+    n = len(ym_range(ctx.cfg["period"]["start"], current_ym()))
+    print(f"\n수집 대상 {len(reg)}개 시군구 x {n}개월 = 약 {len(reg) * n}회 호출(페이지 제외). 일 한도 {ctx.cfg['quota']['molit_daily']}회.")
+
+
+def cmd_sync(ctx: Ctx, a):
+    kakao, molit = ctx.kakao(), ctx.molit()
+    _, _, _, reg = regions_for(ctx, kakao)
+    start = a.start or ctx.cfg["period"]["start"]
+    print(f"{len(reg)}개 시군구, {start} ~ 현재 수집 (캐시된 달은 건너뜀)")
+    try:
+        for sgg in reg["code"]:
+            molit.sync_range(sgg, start, current_ym())
+    except QuotaExceeded as e:
+        print(f"\n[중단] {e}")
+        sys.exit(2)
+    print("완료.")
+
+
+def cmd_screen(ctx: Ctx, a):
+    cfg = ctx.cfg
+    kakao = ctx.kakao()
+    sg, shuttle, wp, reg = regions_for(ctx, kakao)
+    trades = P.load_trades(cfg["paths"]["cache"], list(reg["code"]))
+    if trades.empty:
+        sys.exit("수집된 실거래가 없습니다. 먼저 `python -m aptscreen sync` 를 실행하세요.")
+    print(f"실거래 {len(trades):,}건, 시군구 {reg['code'].nunique()}개 로드")
+    cx = P.build_complexes(trades, cfg)
+    try:
+        cx = P.attach_households(cx, cfg, ctx.kapt(), cfg["paths"]["data"], reb=ctx.reb(),
+                                 sgg_names=dict(zip(sg["code"], sg["name"])))
+        master, ranked, funnel = P.run_screen(cfg, trades, kakao, shuttle, sg, wp, complexes=cx, center=ctx.center)
+        P.shuttle_points(cfg, kakao, sg)
+        import json as _json
+        Path(cfg["paths"]["data"], "meta.json").write_text(_json.dumps({
+            "center": {"name": (cfg.get("center") or {}).get("name", ""), "lat": ctx.center[0], "lon": ctx.center[1]},
+            "workplace": {"name": cfg["workplace"]["name"], "lat": wp[0], "lon": wp[1]}}, ensure_ascii=False, indent=1), encoding="utf-8")
+    except QuotaExceeded as e:
+        print(f"\n[중단] {e}\n캐시는 보존됨. 내일 `screen` 을 다시 실행하면 이어서 진행합니다.")
+        sys.exit(2)
+    write_outputs(cfg, master, ranked, funnel, shuttle_loaded=len(shuttle))
+
+
+def cmd_watch(ctx: Ctx, a):
+    """관심 단지: init(후보 CSV에서 등록) / list / seed(2021~ 전체 원장) / update(최근 3개월)"""
+    cfg = ctx.cfg
+    if a.action == "list":
+        print(TR.read_watchlist(cfg)[["lot_id", "name", "umd", "screen_score"]].to_string(index=False))
+    elif a.action == "init":
+        c = pd.read_csv(a.src, dtype={"sgg": str, "jibun": str}, encoding="utf-8-sig")
+        wl = TR.init_watchlist(cfg, c, top=a.n, replace=a.replace)
+        print(f"관심 단지 {len(wl)}곳 -> data/watchlist.csv")
+    elif a.action == "bldg":
+        from .bldg import Bldg, fill
+        out = fill(cfg, TR.read_watchlist(cfg), ctx.kakao(), Bldg(need("DATA_GO_KR_KEY"), ctx.kv))
+        print(f"건축물대장: 용적률 {out['far'].notna().sum()}/{len(out)} 단지 -> data/building.csv")
+    elif a.action in ("seed", "update"):
+        months = TR.seed_months(cfg) if a.action == "seed" else TR.daily_months(a.months)
+        seen = "seed" if a.action == "seed" else TR.today()
+        try:
+            res = TR.update(cfg, ctx.molit(), ctx.rent() if not a.no_rent else None, months, seen)
+        except QuotaExceeded as e:
+            sys.exit(f"[중단] {e}")
+        ns, nr = sum(v[0] for v in res.values()), sum(v[1] for v in res.values())
+        print(f"{a.action}: 새 매매 {ns}건, 새 전월세 {nr}건")
+
+
+def cmd_report(ctx: Ctx, a):
+    TR.compute_summary(ctx.cfg)
+    out = RP.build(ctx.cfg, a.out)
+    print(f"리포트: {out}")
+
+
+def cmd_daily(ctx: Ctx, a):
+    """GitHub Actions 용: 최근 3개월 매매·전월세 갱신 -> 지표 -> HTML."""
+    if TR.read_watchlist(ctx.cfg).empty:
+        print("data/watchlist.csv 가 비어 있습니다. PC 에서 run.bat 1번(전체 새로 선정) 후 4번(GitHub 올리기)을 먼저 실행하세요.")
+        return
+    try:
+        res = TR.update(ctx.cfg, ctx.molit(), ctx.rent(), TR.daily_months(3), TR.today())
+    except QuotaExceeded as e:
+        sys.exit(f"[중단] {e}")
+    print(f"새 매매 {sum(v[0] for v in res.values())}건, 새 전월세 {sum(v[1] for v in res.values())}건")
+    TR.compute_summary(ctx.cfg)
+    print(f"리포트: {RP.build(ctx.cfg, a.out)}")
+
+
+def cmd_doctor(ctx: Ctx, a):
+    """각 API 를 1회씩 호출해 키/활용신청/응답 필드를 점검 (첫 실행 전 권장)."""
+    cfg = ctx.cfg
+    ok = lambda s: print(f"  [OK] {s}")  # noqa: E731
+    ng = lambda s: print(f"  [!!] {s}")  # noqa: E731
+    print("1) 국토부 실거래 API")
+    try:
+        molit = ctx.molit()
+        ym = None
+        from .util import shift_ym
+        for back in (1, 2, 3):
+            ym = shift_ym(current_ym(), -back)
+            rows = molit.fetch_month("41597", ym)
+            if rows:
+                break
+        ok(f"41597(화성 동탄구) {ym}: {len(rows)}건. aptSeq 형식 예: {rows[0]['apt_seq']}" if rows else "응답은 왔으나 0건 (코드/월 확인)")
+        if rows and "-" in rows[0]["apt_seq"] and rows[0]["apt_seq"].count("-") > 1:
+            ng("aptSeq 필드가 없어 대체 키(시군구-동-지번-이름)를 사용 중")
+    except Exception as e:  # noqa: BLE001
+        ng(f"{type(e).__name__}: {e}")
+    print("1b) 국토부 전월세 실거래 API")
+    try:
+        from .util import shift_ym as _sy
+        rows = ctx.rent().fetch_month("41597", _sy(current_ym(), -1))
+        ok(f"41597(화성 동탄구) 전월세 {len(rows)}건" if rows else "응답은 왔으나 0건")
+    except Exception as e:  # noqa: BLE001
+        ng(f"{type(e).__name__}: {e} -> 공공데이터포털에서 '아파트 전월세 실거래가 자료' 활용신청 필요")
+    print("2) 카카오 로컬/도보")
+    try:
+        k = ctx.kakao()
+        wp = P.workplace_xy(cfg, k)
+        ok(f"직장 좌표 lat={wp[0]:.5f} lon={wp[1]:.5f} (실제 DSR 위치인지 지도에서 확인)")
+        st = k.category("SW8", wp[1], wp[0], 5000)
+        ok(f"반경 5km 지하철역 {len(st)}곳" if st else "5km 내 역 없음(정상일 수 있음)")
+        if st:
+            w = k.walk(wp[1], wp[0], float(st[0]["x"]), float(st[0]["y"]))
+            ok(f"도보경로 {st[0]['place_name']}: {w}" if w else "도보 경로 응답 없음 (카카오맵 도보 API 사용설정/쿼터 확인)")
+    except Exception as e:  # noqa: BLE001
+        ng(f"{type(e).__name__}: {e}")
+    print("3a) 한국부동산원 세대수(UNIT_CNT)")
+    try:
+        rows = ctx.reb().search("반송동")
+        ok(f"'반송동' 검색 {len(rows)}건, 예: {rows[0].get('ADRES')} / {rows[0].get('COMPLEX_NM1')} / 세대수 {rows[0].get('UNIT_CNT')}" if rows else "0건 (LIKE 검색 형식 확인 필요)")
+    except Exception as e:  # noqa: BLE001
+        ng(f"{type(e).__name__}: {e}")
+    print("3) K-apt 세대수 (실패해도 진행 가능: 거래건수 기반 순위로 대체)")
+    try:
+        kap = ctx.kapt()
+        lst = kap.list_sigungu("41590") if kap else []
+        if lst:
+            ok(f"단지목록 {len(lst)}개, 필드: {sorted(lst[0].keys())}")
+            hh = kap.households(lst[0].get("kaptCode", ""))
+            ok(f"세대수 예시: {lst[0].get('kaptName')} = {hh}" if hh else "기본정보에서 세대수 필드를 못 찾음 -> kapt.py HH_KEYS 확인")
+        else:
+            ng("단지목록 0건 -> config.yaml kapt.list_url / 활용신청 확인")
+    except Exception as e:  # noqa: BLE001
+        ng(f"{type(e).__name__}: {e}")
+    if a.codes:
+        print("4) 시군구 코드 유효성 (최근 월 거래 0건이면 코드 변경 의심, 예: 화성시 구 신설)")
+        molit = ctx.molit()
+        sg = P.load_sigungu(cfg["paths"]["data"])
+        from .util import shift_ym
+        ym = shift_ym(current_ym(), -2)
+        for c, n in zip(sg["code"], sg["name"]):
+            try:
+                cnt = len(molit.fetch_month(c, ym))
+                (ok if cnt else ng)(f"{c} {n}: {cnt}건")
+            except QuotaExceeded as e:
+                ng(str(e))
+                break
+
+
+# ------------------------------------------------------------------ 출력
+def write_outputs(cfg: dict, master: pd.DataFrame, ranked: pd.DataFrame, funnel, shuttle_loaded: int):
+    out = Path(cfg["paths"]["output"])
+    out.mkdir(exist_ok=True)
+    master.to_csv(out / "all_complexes.csv", index=False, encoding="utf-8-sig")
+    ranked.to_csv(out / "candidates.csv", index=False, encoding="utf-8-sig")
+    n = cfg["top_n"]
+    L = ["# 관심 단지 후보", ""]
+    if shuttle_loaded == 0:
+        L += ["> 셔틀은 정류장이 아니라 **생활권 단위**(bonuschip 셔틀 생활권 지도, 2026-09 수집) 운행빈도로 판정했습니다. "
+              "삼성 많음/보통 생활권이면 30km 밖도 허용(최대 60km). 실제 정류장 위치는 셔틀Go 앱에서 확인하세요.", ""]
+    L += ["## 필터 깔때기", "", "| 단계 | 남은 단지 |", "|---|---|"] + [f"| {a} | {b:,} |" for a, b in funnel] + [""]
+    L += [f"## 상위 {n}", "", "| # | 단지 | 위치 | 점수 | 연식 | 세대 | 하락기 거래/회전율 | 역(도보) | 초등학교 | 삼성셔틀 | 하이닉스셔틀 | 직장까지 |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for _, r in ranked.head(n).iterrows():
+        hh = f"{int(r['households']):,}" if pd.notna(r["households"]) else "?"
+        turn = f"{int(r['n_trades'])}건 / {r['turnover_annual'] * 100:.1f}%" if pd.notna(r["turnover_annual"]) else f"{int(r['n_trades'])}건 / ?"
+        def sh(stop, m, score):
+            if pd.notna(m):
+                return f"{stop} {int(m)}m" if m <= cfg["shuttle"]["max_m"] else "-"
+            return stop if score > 0 and isinstance(stop, str) else "-"
+        sam = sh(r["samsung_stop"], r["samsung_m"], r["sam_score"])
+        hyn = sh(r["hynix_stop"], r["hynix_m"], r["hyn_score"])
+        est = "*" if r["walk_method"] == "est" else ""
+        L.append(f"| {r['rank']} | [{r['name']}]({r['map_link']}){(' (=' + r['also_named'] + ')') if isinstance(r.get('also_named'), str) and r['also_named'] else ''} | {r['sgg_name']} {r['umd']} | {r['score']:.0f} | {int(r['build_year'])} | {hh} | {turn} | "
+                 f"{r['station_name']} {int(r['walk_m'])}m{est} | {r['school_name']} ({r['school_tier']}, {int(r['school_m'])}m) | {sam} | {hyn} | {r['dist_dsr_km']:.1f}km |")
+    L += ["", "`*` 도보거리는 카카오 도보 API 한도 때문에 직선거리x1.3 추정치 (내일 재실행하면 실측으로 갱신).",
+          "초등학교 'inside'=150m 이내, 'adjacent'=300m 이내 — 도로 횡단/통학구역은 직접 확인 필요.", ""]
+    (out / "top10.md").write_text("\n".join(L), encoding="utf-8")
+    (out / "funnel.md").write_text("\n".join(L[: L.index(f"## 상위 {n}")]), encoding="utf-8")
+    print("\n".join(L))
+    print(f"\n저장: {out}/top10.md, candidates.csv, all_complexes.csv(탈락 사유 포함)")
+
+
+def main(argv=None):
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    load_env()
+    load_api_txt()
+    ap = argparse.ArgumentParser(prog="aptscreen")
+    ap.add_argument("--config", default="config.yaml")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("doctor", help="API 키/응답 점검")
+    d.add_argument("--codes", action="store_true", help="시군구 코드 유효성도 점검(~70회 호출)")
+    sub.add_parser("regions", help="수집 대상 시군구 미리보기 (실거래 호출 없음)")
+    s = sub.add_parser("sync", help="실거래 수집(재개 가능)")
+    s.add_argument("--from", dest="start")
+    sub.add_parser("screen", help="필터+점수 -> output/")
+    w = sub.add_parser("watch", help="관심 단지 관리")
+    w.add_argument("action", choices=["list", "init", "seed", "update", "bldg"])
+    w.add_argument("--src", default="output/candidates_dedup.csv", help="init: screen 결과 CSV")
+    w.add_argument("--n", type=int, default=None, help="init: 상위 n개만 (기본 전체)")
+    w.add_argument("--months", type=int, default=3, help="update: 최근 몇 개월")
+    w.add_argument("--no-rent", action="store_true", help="전월세 API 활용신청 전이면 매매만")
+    w.add_argument("--replace", action="store_true", help="init: 관심 단지 목록을 새 후보로 교체")
+    r = sub.add_parser("report", help="지표 계산 + docs/index.html")
+    r.add_argument("--out", default="docs/index.html")
+    dly = sub.add_parser("daily", help="Actions 매일 실행: update + report")
+    dly.add_argument("--out", default="docs/index.html")
+    a = ap.parse_args(argv)
+    ctx = Ctx(load_config(a.config))
+    {"doctor": cmd_doctor, "regions": cmd_regions, "sync": cmd_sync, "screen": cmd_screen,
+     "watch": cmd_watch, "report": cmd_report, "daily": cmd_daily}[a.cmd](ctx, a)
