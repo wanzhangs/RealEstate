@@ -1,0 +1,94 @@
+name: full-rescreen
+
+# 수동 실행: 실거래 수집 -> 단지 선정 -> 관심 단지 교체 -> 매매·전월세 원장 -> 건축물대장 -> 리포트 -> 커밋 (+ Pages)
+# 실거래 원본(cache/)은 Actions 캐시에 보관해 다음 실행부터 새 달만 받음.
+# 필요한 Secrets: DATA_GO_KR_KEY, KAKAO_REST_KEY (선택: KAKAO_JS_KEY)
+# 하루 호출 한도에 걸리면 받은 만큼 캐시에 저장하고 실패로 끝남 -> 다음 날 다시 실행하면 이어서 진행.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: daily-report
+  cancel-in-progress: false
+
+jobs:
+  full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+      KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+      KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 실거래 원본 캐시 복원
+        uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: apt-cache-${{ github.run_id }}
+          restore-keys: apt-cache-
+      - name: API 점검
+        run: python -m aptscreen doctor
+      - name: 실거래 수집
+        run: python -m aptscreen sync
+      - name: 단지 선정
+        run: python -m aptscreen screen
+      - name: 관심 단지 교체 + 원장
+        run: |
+          python -m aptscreen watch init --replace
+          python -m aptscreen watch seed
+      - name: 건축물대장 (용적률)
+        run: python -m aptscreen watch bldg
+      - name: 리포트
+        run: python -m aptscreen report
+      - name: 커밋
+        run: |
+          mkdir -p data/screen && cp output/top10.md output/funnel.md output/candidates.csv data/screen/ 2>/dev/null || true
+          git config user.name "apt-report-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data docs
+          git diff --cached --quiet || git commit -m "data: 관심 단지 전체 재선정 $(TZ=Asia/Seoul date +%F)"
+          git push
+      - name: 실거래 원본 캐시 저장 (중간에 멈춰도 저장)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: cache
+          key: apt-cache-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-output
+          path: |
+            docs/index.html
+            output/
+          retention-days: 14
+
+  pages:
+    needs: full
+    if: vars.ENABLE_PAGES == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deploy
+        uses: actions/deploy-pages@v4

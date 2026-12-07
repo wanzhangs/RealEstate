@@ -297,7 +297,7 @@ def main(argv=None):
     sub.add_parser("screen", help="필터+점수 -> output/")
     w = sub.add_parser("watch", help="관심 단지 관리")
     w.add_argument("action", choices=["list", "init", "seed", "update", "bldg"])
-    w.add_argument("--src", default="output/candidates_dedup.csv", help="init: screen 결과 CSV")
+    w.add_argument("--src", default="output/candidates.csv", help="init: screen 결과 CSV")
     w.add_argument("--n", type=int, default=None, help="init: 상위 n개만 (기본 전체)")
     w.add_argument("--months", type=int, default=3, help="update: 최근 몇 개월")
     w.add_argument("--no-rent", action="store_true", help="전월세 API 활용신청 전이면 매매만")
