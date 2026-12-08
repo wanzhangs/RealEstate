@@ -8,6 +8,9 @@ on:
   schedule:
     - cron: "0 22 * * *"
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/report-request"]   # 이 파일을 바꿔 커밋하면 즉시 갱신·게시
 
 permissions:
   contents: write
