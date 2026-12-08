@@ -7,6 +7,9 @@ name: full-rescreen
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/rescreen-request"]   # 이 파일을 바꿔 커밋하면 재선정 실행
 
 permissions:
   contents: write
@@ -25,9 +28,10 @@ jobs:
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
       KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
+      PYTHONUNBUFFERED: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -45,14 +49,18 @@ jobs:
       - name: 단지 선정
         run: python -m aptscreen screen
       - name: 관심 단지 교체 + 원장
+        id: watch
         run: |
           python -m aptscreen watch init --replace
           python -m aptscreen watch seed
       - name: 건축물대장 (용적률)
+        continue-on-error: true          # 실패해도 리포트·커밋은 진행 (용적률 칸만 비어 있음)
         run: python -m aptscreen watch bldg
       - name: 리포트
+        if: ${{ !cancelled() && steps.watch.outcome == 'success' }}
         run: python -m aptscreen report
       - name: 커밋
+        if: ${{ !cancelled() && steps.watch.outcome == 'success' }}
         run: |
           mkdir -p data/screen && cp output/top10.md output/funnel.md output/candidates.csv data/screen/ 2>/dev/null || true
           git config user.name "apt-report-bot"
@@ -83,7 +91,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: main
       - uses: actions/configure-pages@v5

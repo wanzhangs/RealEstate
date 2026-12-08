@@ -364,3 +364,19 @@ def test_center_separate_from_workplace(cfg):
     assert d.loc["D단지", "dist_center_km"] < 1 and d.loc["D단지", "dist_dsr_km"] > 40
     assert d.loc["A단지", "fail"] == "outside_radius_no_shuttle"
     assert list(ranked["name"]) == ["D단지"]
+
+
+def test_bldg_fill_survives_errors(tmp_path, cfg):
+    from aptscreen.bldg import fill
+    class K:
+        def geocode(self, q): return {"b_code": "4111710300", "x": 1, "y": 1}
+    class B:
+        n = 0
+        def lookup(self, b, j):
+            B.n += 1
+            if B.n == 1: raise ValueError("이상한 응답")
+            return {"far": 200.0, "bcr": 15.0, "hh_bldg": 900.0, "use_apr": "", "src": "총괄표제부"}
+    cfg["paths"]["data"] = str(tmp_path)
+    wl = pd.DataFrame([{"lot_id": f"L{i}", "name": f"단지{i}", "sgg_name": "경기도 수원시 영통구", "umd": "영통동", "jibun": "1", "x": 1, "y": 1} for i in range(3)])
+    out = fill(cfg, wl, K(), B(), log=lambda *_: None)
+    assert list(out["src"]) == ["조회 실패", "총괄표제부", "총괄표제부"]

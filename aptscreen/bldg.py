@@ -15,7 +15,7 @@ from urllib.parse import unquote
 import pandas as pd
 import requests
 
-from .util import KV
+from .util import KV, QuotaExceeded
 
 BASE = "https://apis.data.go.kr/1613000/BldRgstHubService"
 COLS = ["lot_id", "b_code", "far", "bcr", "hh_bldg", "use_apr", "src"]
@@ -57,7 +57,15 @@ class Bldg:
         if txt.startswith("<"):  # 게이트웨이 오류는 XML 로 옴
             msg = re.findall(r"<(?:returnAuthMsg|errMsg|resultMsg)>([^<]*)<", txt)
             raise RuntimeError(f"건축물대장 API 오류: {' / '.join(msg) or txt[:200]} (공공데이터포털 '건축HUB_건축물대장정보 서비스' 활용신청 확인)")
-        body = (r.json().get("response") or {}).get("body") or {}
+        try:
+            data = r.json()
+        except ValueError:
+            raise RuntimeError(f"건축물대장 API 응답 해석 실패: {txt[:200]}")
+        resp = data.get("response") or {}
+        code = str((resp.get("header") or {}).get("resultCode", "00"))
+        if code not in ("00", "0", "000"):
+            raise RuntimeError(f"건축물대장 API 오류 {code}: {(resp.get('header') or {}).get('resultMsg')}")
+        body = resp.get("body") or {}
         items = body.get("items") or {}
         items = items.get("item", []) if isinstance(items, dict) else items
         items = [items] if isinstance(items, dict) else (items or [])
@@ -87,21 +95,32 @@ def fill(cfg: dict, wl: pd.DataFrame, kakao, bldg: Bldg, log=print) -> pd.DataFr
     have = pd.read_csv(p, dtype={"lot_id": str, "b_code": str}, encoding="utf-8-sig") if p.exists() else pd.DataFrame(columns=COLS)
     done = set(have.loc[have["src"].isin(["총괄표제부", "표제부"]), "lot_id"]) if len(have) else set()
     rows = [r for _, r in have.iterrows() if r["lot_id"] in done]
+    errors = 0
     for _, lot in wl.iterrows():
         if lot["lot_id"] in done:
             continue
-        g = kakao.geocode(f"{lot['sgg_name']} {lot['umd']} {lot['jibun']}")
-        b = (g or {}).get("b_code", "")
-        if not b:
-            b = kakao.b_code(float(lot["x"]), float(lot["y"])) if pd.notna(lot.get("x")) else ""
-        if not b:
-            rows.append({"lot_id": lot["lot_id"], "b_code": "", "src": "주소변환 실패"})
-            continue
+        # 단지 하나의 실패(응답 형식, 일시 오류 등)가 전체를 멈추지 않도록 단지별로 처리
         try:
+            g = kakao.geocode(f"{lot['sgg_name']} {lot['umd']} {lot['jibun']}")
+            b = (g or {}).get("b_code", "")
+            if not b and pd.notna(lot.get("x")):
+                b = kakao.b_code(float(lot["x"]), float(lot["y"]))
+            if not b:
+                rows.append({"lot_id": lot["lot_id"], "b_code": "", "src": "주소변환 실패"})
+                continue
             info = bldg.lookup(b, lot["jibun"])
-        except RuntimeError as e:
+            errors = 0
+        except QuotaExceeded as e:
             log(f"  [중단] {e}")
             break
+        except Exception as e:  # noqa: BLE001
+            errors += 1
+            log(f"  [건너뜀] {lot['name']}: {type(e).__name__}: {str(e)[:200]}")
+            rows.append({"lot_id": lot["lot_id"], "b_code": "", "src": "조회 실패"})
+            if errors >= 10:
+                log("  [중단] 연속 10건 실패 - 건축물대장 API 상태/활용신청을 확인하세요")
+                break
+            continue
         rows.append({"lot_id": lot["lot_id"], "b_code": b, **info})
         log(f"  {lot['name']}: 용적률 {info['far']} / 세대 {info['hh_bldg']} ({info['src']})")
     out = pd.DataFrame(rows, columns=COLS)
