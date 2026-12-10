@@ -1,12 +1,14 @@
 name: daily-report
 
-# 매일 07:00 KST: 관심 단지 최근 3개월 매매·전월세 갱신 -> 지표 -> docs/index.html -> 커밋
+# 매일 05:23, 12:41 KST 두 번: 관심 단지 최근 3개월 매매·전월세 갱신 -> 지표 -> docs/index.html -> 커밋
+# (GitHub 은 정각 예약을 몇 시간씩 미루거나 건너뛰는 일이 잦아 정각이 아닌 분 + 하루 2회로 둠. 두 번째 실행은 변화가 없으면 커밋 없음)
 # 필요한 Secrets: DATA_GO_KR_KEY (필수), KAKAO_JS_KEY (선택: 카카오맵으로 그리기)
 # GitHub Pages 로 보려면: Settings > Pages > Source = GitHub Actions, 그리고 Variables 에 ENABLE_PAGES=true
 
 on:
   schedule:
-    - cron: "0 22 * * *"
+    - cron: "23 20 * * *"   # 05:23 KST
+    - cron: "41 3 * * *"    # 12:41 KST (첫 실행이 밀리거나 빠졌을 때 대비)
   workflow_dispatch:
   push:
     branches: [main]
