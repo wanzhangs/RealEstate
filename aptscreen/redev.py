@@ -89,6 +89,8 @@ def hav(lat1, lon1, lat2, lon2) -> float:
 
 # ------------------------------------------------------------------ 수집
 def fetch(key: str, session: requests.Session | None = None) -> pd.DataFrame:
+    from urllib.parse import unquote
+    key = unquote(key) if "%" in key else key   # 인코딩 키/디코딩 키 모두 허용 (다른 API 와 동일)
     s = session or requests.Session()
     path = FALLBACK_PATH
     try:   # 매년 새 판이 올라오면 uddi 가 바뀌므로 명세에서 최신 경로를 찾음 (키 불필요)
@@ -102,7 +104,8 @@ def fetch(key: str, session: requests.Session | None = None) -> pd.DataFrame:
     while True:
         r = s.get(API_BASE + path, params={"page": page, "perPage": 1000, "returnType": "JSON", "serviceKey": key}, timeout=30)
         if r.status_code in (401, 403):
-            raise RedevUnavailable("국토부 '전국 도시정비사업 통합 데이터' 오픈API 활용신청이 필요합니다 (data.go.kr 15160169).")
+            raise RedevUnavailable(f"국토부 '전국 도시정비사업 통합 데이터' 오픈API 활용신청이 필요하거나 아직 반영 전입니다 "
+                                  f"(data.go.kr 15160169, HTTP {r.status_code}: {r.text[:80]})")
         if r.status_code >= 400:
             raise RedevUnavailable(f"정비사업 API 오류 {r.status_code}: {r.text[:150]}")
         d = r.json()
