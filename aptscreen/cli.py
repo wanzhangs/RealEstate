@@ -75,8 +75,9 @@ def regions_for(ctx: Ctx, kakao: Kakao):
     sg = P.load_sigungu(data)
     shuttle = P.load_shuttle(data, kakao)
     wp = P.workplace_xy(ctx.cfg, kakao)
-    ctx.center = P.center_xy(ctx.cfg, kakao)
-    reg = P.select_regions(ctx.cfg, kakao, sg, shuttle, ctx.center)
+    ctx.anchors = P.anchors_xy(ctx.cfg, kakao)
+    ctx.center = ctx.anchors if ctx.cfg.get("anchors") else (ctx.anchors[0]["lat"], ctx.anchors[0]["lon"])
+    reg = P.select_regions(ctx.cfg, kakao, sg, shuttle, ctx.anchors)
     return sg, shuttle, wp, reg
 
 
@@ -123,7 +124,8 @@ def cmd_screen(ctx: Ctx, a):
         P.shuttle_points(cfg, kakao, sg)
         import json as _json
         Path(cfg["paths"]["data"], "meta.json").write_text(_json.dumps({
-            "center": {"name": (cfg.get("center") or {}).get("name", ""), "lat": ctx.center[0], "lon": ctx.center[1]},
+            "center": {"name": ctx.anchors[0]["name"], "lat": ctx.anchors[0]["lat"], "lon": ctx.anchors[0]["lon"]},
+            "anchors": ctx.anchors,
             "workplace": {"name": cfg["workplace"]["name"], "lat": wp[0], "lon": wp[1]}}, ensure_ascii=False, indent=1), encoding="utf-8")
     except QuotaExceeded as e:
         print(f"\n[중단] {e}\n캐시는 보존됨. 내일 `screen` 을 다시 실행하면 이어서 진행합니다.")

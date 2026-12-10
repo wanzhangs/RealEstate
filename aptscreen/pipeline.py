@@ -141,11 +141,55 @@ def shuttle_points(cfg: dict, kakao, sigungu: pd.DataFrame, log=print) -> pd.Dat
     return df
 
 
+def anchors_xy(cfg: dict, kakao=None) -> list[dict]:
+    """반경 기준점 목록. config 의 anchors(이름·좌표·반경·가중치)를 쓰고, 없으면 center 하나(반경 radius_km)."""
+    out = []
+    for a in cfg.get("anchors") or []:
+        lat, lon = a.get("lat"), a.get("lon")
+        if a.get("use_workplace"):
+            lat, lon = workplace_xy(cfg, kakao) if kakao else (cfg["workplace"]["lat"], cfg["workplace"]["lon"])
+        elif not (lat and lon) and kakao is not None:
+            docs = kakao.keyword(a.get("query") or a["name"])
+            if not docs:
+                raise RuntimeError(f"기준점 좌표를 찾지 못했습니다: {a['name']} (config.yaml anchors 에 lat/lon 을 넣어주세요)")
+            lat, lon = float(docs[0]["y"]), float(docs[0]["x"])
+        out.append({"name": a["name"], "lat": float(lat), "lon": float(lon), "rings": [float(r) for r in a.get("rings", [10, 20, 30])],
+                    "weight": float(a.get("weight", 1.0)), "color": a.get("color", "")})
+    if not out:
+        c = center_xy(cfg, kakao)
+        out = [{"name": (cfg.get("center") or {}).get("name", "중심"), "lat": c[0], "lon": c[1],
+                "rings": [10.0, 20.0, float(cfg["region"]["radius_km"])], "weight": 1.0, "color": ""}]
+    return out
+
+
+def ring_score(d: float, rings: list[float], tail_km: float = 5.0) -> float:
+    """기준점 하나에 대한 접근성 0~1. 첫 링 안 1, 링 경계마다 1/n 씩 내려가 마지막 링에서 1/n, 그 뒤 tail_km 동안 0으로."""
+    n = len(rings)
+    pts = [(0.0, 1.0)] + [(r, 1 - k / n) for k, r in enumerate(rings)] + [(rings[-1] + tail_km, 0.0)]
+    pts[1] = (rings[0], 1.0)
+    if d >= pts[-1][0]:
+        return 0.0
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if d <= x1:
+            return y0 if x1 == x0 else y0 + (y1 - y0) * (d - x0) / (x1 - x0)
+    return 0.0
+
+
+def access_of(lat: float, lon: float, anchors: list[dict]) -> dict:
+    """기준점별 거리, 링 안 여부, 가중 접근성(여러 기준점에 동시에 가까울수록 높음)."""
+    ds = [haversine_m(lat, lon, a["lat"], a["lon"]) / 1000 for a in anchors]
+    sw = sum(a["weight"] for a in anchors) or 1
+    acc = sum(a["weight"] * ring_score(d, a["rings"]) for a, d in zip(anchors, ds)) / sw
+    inside = [d <= a["rings"][-1] for a, d in zip(anchors, ds)]
+    return {"dists": ds, "in_ring": any(inside), "n_in": sum(inside), "access": acc, "nearest": min(ds)}
+
+
 # ================================================================ 수집 대상 시군구
 def select_regions(cfg: dict, kakao, sigungu: pd.DataFrame, shuttle: pd.DataFrame,
                    wp: tuple[float, float], log=print) -> pd.DataFrame:
-    """wp 위치에 '반경 중심' 좌표를 넘긴다 (center_xy)."""
+    """wp 에 반경 기준점 목록(anchors_xy) 또는 (lat, lon) 하나를 넘긴다."""
     R, M = cfg["region"]["radius_km"], cfg["region"]["sigungu_margin_km"]
+    anchors = wp if isinstance(wp, list) else [{"lat": wp[0], "lon": wp[1], "rings": [R]}]
     extra = set(cfg["region"]["extra_sigungu"])
     rows = []
     for code, name in zip(sigungu["code"], sigungu["name"]):
@@ -153,8 +197,9 @@ def select_regions(cfg: dict, kakao, sigungu: pd.DataFrame, shuttle: pd.DataFram
         if not g:
             log(f"  [경고] 시군구 좌표 조회 실패: {name}")
             continue
-        d = haversine_m(wp[0], wp[1], g["y"], g["x"]) / 1000
-        reason = "radius" if d <= R + M else ("extra" if code in extra else "")
+        ds = [(haversine_m(a["lat"], a["lon"], g["y"], g["x"]) / 1000, a["rings"][-1]) for a in anchors]
+        d = min(x for x, _ in ds)
+        reason = "radius" if any(x <= r + M for x, r in ds) else ("extra" if code in extra else "")
         rows.append({"code": code, "name": name, "dist_km": round(d, 1), "reason": reason})
     reg = pd.DataFrame(rows)
     if reg.empty:
@@ -304,6 +349,9 @@ def locate(kakao, sgg_name: str, sgg: str, umd: str, jibun: str, name: str) -> d
 
 def geocode_stage(df: pd.DataFrame, kakao, sgg_names: dict[str, str], wp, log=print, center=None) -> pd.DataFrame:
     center = center or wp
+    anchors = center if isinstance(center, list) else None
+    if anchors is not None:
+        df["in_ring"], df["n_in"], df["access"] = False, 0, np.nan
     for c in ("x", "y", "dist_dsr_km", "dist_center_km"):
         df[c] = np.nan
     idx = df.index[df["fail"].isna()]
@@ -313,7 +361,12 @@ def geocode_stage(df: pd.DataFrame, kakao, sgg_names: dict[str, str], wp, log=pr
         if g:
             df.loc[i, ["x", "y"]] = g["x"], g["y"]
             df.loc[i, "dist_dsr_km"] = haversine_m(wp[0], wp[1], g["y"], g["x"]) / 1000
-            df.loc[i, "dist_center_km"] = haversine_m(center[0], center[1], g["y"], g["x"]) / 1000
+            if anchors is not None:
+                a = access_of(g["y"], g["x"], anchors)
+                df.loc[i, ["dist_center_km", "access", "n_in"]] = a["nearest"], a["access"], a["n_in"]
+                df.at[i, "in_ring"] = a["in_ring"]
+            else:
+                df.loc[i, "dist_center_km"] = haversine_m(center[0], center[1], g["y"], g["x"]) / 1000
         if n % 200 == 0:
             log(f"  지오코딩 {n}/{len(idx)}")
     _fail(df, df["x"].notna(), "geocode_failed")
@@ -361,7 +414,7 @@ def region_stage(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     R, cap, sm = cfg["region"]["radius_km"], cfg["region"]["shuttle_max_km"], cfg["shuttle"]["max_m"]
     has_sam = df["sam_score"] >= 0.7  # 정류장 800m 이내, 또는 생활권 운행 많음/보통
     d = df["dist_center_km"] if "dist_center_km" in df else df["dist_dsr_km"]
-    in_radius = d <= R
+    in_radius = df["in_ring"].astype(bool) if "in_ring" in df else (d <= R)
     relaxed = has_sam & (d <= cap)
     df["region_rule"] = np.where(in_radius, "radius", np.where(relaxed, "shuttle_relaxed", ""))
     _fail(df, in_radius | relaxed, "outside_radius_no_shuttle")
@@ -448,7 +501,10 @@ def score_stage(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     sch = df["school_tier"].map({"inside": 1.0, "adjacent": 0.6}).fillna(0)
     shu = 0.7 * df["sam_score"] + 0.3 * df["hyn_score"]
     d = df["dist_center_km"] if "dist_center_km" in df else df["dist_dsr_km"]
-    com = np.where(d <= 10, 1.0, np.where(d <= R, 1 - 0.7 * (d - 10) / max(R - 10, 1), (0.3 - 0.01 * (d - R)).clip(0, 0.3)))
+    if "access" in df:
+        com = df["access"].fillna(0).to_numpy()
+    else:
+        com = np.where(d <= 10, 1.0, np.where(d <= R, 1 - 0.7 * (d - 10) / max(R - 10, 1), (0.3 - 0.01 * (d - R)).clip(0, 0.3)))
     df["s_liq"], df["s_station"], df["s_school"], df["s_shuttle"], df["s_commute"] = liq, stn, sch, shu, com
     df["score"] = 100 * (W["liquidity"] * liq + W["station"] * stn + W["school"] * sch
                          + W["shuttle"] * shu + W["commute"] * com) / sum(W.values())
@@ -484,7 +540,8 @@ def run_screen(cfg: dict, trades: pd.DataFrame, kakao, shuttle: pd.DataFrame, si
     geocode_stage(cx, kakao, sgg_names, wp, log, center=center)
     shuttle_stage(cx, cfg, shuttle, load_shuttle_regions(cfg["paths"]["data"]))
     region_stage(cx, cfg)
-    step(f"② 중심 반경 {cfg['region']['radius_km']}km 이내 또는 셔틀 완화" + (" + 삼성 셔틀 필수" if cfg["shuttle"]["required"] else ""))
+    step(("② 기준점(" + "·".join(a["name"] for a in center) + ") 반경 이내 또는 셔틀 완화" if isinstance(center, list)
+          else f"② 중심 반경 {cfg['region']['radius_km']}km 이내 또는 셔틀 완화") + (" + 삼성 셔틀 필수" if cfg["shuttle"]["required"] else ""))
     school_stage(cx, kakao, cfg, log)
     step("③ 단지 내/인접 초등학교")
     station_stage(cx, kakao, cfg, log)

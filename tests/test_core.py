@@ -412,3 +412,28 @@ def test_update_skips_failed_region(tmp_path, monkeypatch):
     api = Bad({("41597", ym): [_sale("41597", ym, 3, 50000)]})
     res = TR.update(cfg, api, None, [ym], "2026-12-10", log=lambda *_: None)
     assert res["41597-반송동-100"] == (1, 0) and res["41117-반송동-100"] == (0, 0)
+
+
+def test_ring_score_and_anchor_overlap():
+    rs = P.ring_score
+    assert rs(5, [10, 20, 30]) == 1 and abs(rs(20, [10, 20, 30]) - 2 / 3) < 1e-9 and abs(rs(30, [10, 20, 30]) - 1 / 3) < 1e-9
+    assert rs(35, [10, 20, 30]) == 0 and abs(rs(20, [10, 20]) - 0.5) < 1e-9
+    A = [{"name": "a", "lat": 37.0, "lon": 127.0, "rings": [10, 20, 30], "weight": 1.0},
+         {"name": "b", "lat": 37.2, "lon": 127.0, "rings": [10, 20, 30], "weight": 1.0}]
+    mid = P.access_of(37.1, 127.0, A)      # 두 기준점 모두 ~11km
+    edge = P.access_of(36.9, 127.0, A)     # a 11km, b 33km
+    assert mid["n_in"] == 2 and edge["n_in"] == 1 and mid["access"] > edge["access"]
+
+
+def test_multi_anchor_screen(cfg):
+    kakao = world()
+    rows = mk_trades("41590-1", "A단지", "반송동", "100", 3) + mk_trades("41590-4", "D단지", "반송동", "400", 3)
+    trades = pd.DataFrame(rows)
+    sg = pd.DataFrame({"code": ["41590"], "name": ["경기도 화성시"]})
+    cx = P.build_complexes(trades, cfg); cx["households"] = 1500
+    anchors = [{"name": "북", "lat": 37.60, "lon": 127.07, "rings": [10, 20], "weight": 1.0},
+               {"name": "남", "lat": 37.21, "lon": 127.08, "rings": [10], "weight": 1.3}]
+    m, ranked, funnel = P.run_screen(cfg, trades, kakao, pd.DataFrame(columns=["company", "route", "stop_name", "lat", "lon", "dest"]),
+                                     sg, WP, complexes=cx, log=lambda *_: None, center=anchors)
+    assert set(ranked["name"]) == {"A단지", "D단지"}        # 서로 다른 기준점 반경 안
+    assert all(ranked["n_in"] == 1) and "기준점(북·남)" in funnel[2][0]
