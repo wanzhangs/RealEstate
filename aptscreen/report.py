@@ -81,7 +81,7 @@ def build(cfg: dict, out_path: str | Path = "docs/index.html", new_days: int = 7
     wl = read_watchlist(cfg)
     P = Paths(cfg)
     ft = P.summary.with_name("summary_types.csv")
-    st = pd.read_csv(ft, dtype={"lot_id": str}, encoding="utf-8-sig") if ft.exists() else pd.DataFrame(columns=["lot_id"])
+    st = pd.read_csv(ft, dtype={"lot_id": str}, encoding="utf-8-sig") if ft.exists() and ft.stat().st_size > 5 else pd.DataFrame(columns=["lot_id"])
     fb = P.summary.with_name("building.csv")
     bd = pd.read_csv(fb, dtype={"lot_id": str}, encoding="utf-8-sig").set_index("lot_id").to_dict("index") if fb.exists() else {}
     year = pd.Timestamp(today()).year

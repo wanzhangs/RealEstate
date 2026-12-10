@@ -6,3 +6,4 @@ __pycache__/
 .pytest_cache/
 API.txt
 *.log
+run.log

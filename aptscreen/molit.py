@@ -96,14 +96,27 @@ class Molit:
 
     # ---- 저수준 호출
     def _call(self, sgg: str, ym: str, page: int, rows: int = 1000) -> ET.Element:
-        self.kv.hit("molit_rent" if self.kind == "rent" else "molit", self.limit)
-        r = self.s.get(
-            self.url,
-            params={"serviceKey": self.key, "LAWD_CD": sgg, "DEAL_YMD": ym, "pageNo": page, "numOfRows": rows},
-            timeout=30,
-        )
-        r.raise_for_status()
-        root = ET.fromstring(r.content)
+        import time
+        last = None
+        for attempt in range(4):   # 일시 오류(접속 끊김, 5xx, 깨진 응답)는 5/15/45초 쉬고 재시도
+            self.kv.hit("molit_rent" if self.kind == "rent" else "molit", self.limit)
+            try:
+                r = self.s.get(
+                    self.url,
+                    params={"serviceKey": self.key, "LAWD_CD": sgg, "DEAL_YMD": ym, "pageNo": page, "numOfRows": rows},
+                    timeout=30,
+                )
+                if getattr(r, "status_code", 200) >= 500:
+                    raise requests.HTTPError(f"HTTP {r.status_code}")
+                r.raise_for_status()
+                root = ET.fromstring(r.content)
+                break
+            except (requests.RequestException, ET.ParseError) as e:
+                last = e
+                if attempt < 3:
+                    time.sleep(5 * 3 ** attempt)
+        else:
+            raise RuntimeError(f"실거래 API 일시 오류 {sgg} {ym}: {last}")
         if root.tag == "OpenAPI_ServiceResponse":  # 게이트웨이 단계 오류
             msg = (root.findtext(".//returnAuthMsg") or "") + " " + (root.findtext(".//errMsg") or "")
             reason = root.findtext(".//returnReasonCode") or ""

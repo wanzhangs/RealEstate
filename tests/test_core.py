@@ -380,3 +380,35 @@ def test_bldg_fill_survives_errors(tmp_path, cfg):
     wl = pd.DataFrame([{"lot_id": f"L{i}", "name": f"단지{i}", "sgg_name": "경기도 수원시 영통구", "umd": "영통동", "jibun": "1", "x": 1, "y": 1} for i in range(3)])
     out = fill(cfg, wl, K(), B(), log=lambda *_: None)
     assert list(out["src"]) == ["조회 실패", "총괄표제부", "총괄표제부"]
+
+
+def test_molit_retries_transient_errors(tmp_path, monkeypatch):
+    import time as _t
+    monkeypatch.setattr(_t, "sleep", lambda *_: None)
+    import requests as _rq
+    class S:
+        n = 0
+        def get(self, url, params=None, timeout=None):
+            S.n += 1
+            if S.n < 3:
+                raise _rq.ConnectionError("reset")
+            return FakeResp(_xml([ITEM], 1))
+    m = Molit("k", KV(tmp_path / "c.sqlite"), tmp_path, "http://x", session=S())
+    assert len(m.fetch_month("41590", "202207")) == 1 and S.n == 3
+
+
+def test_update_skips_failed_region(tmp_path, monkeypatch):
+    from aptscreen import tracker as TR
+    monkeypatch.chdir(tmp_path)
+    cfg = json.loads(json.dumps(DEFAULTS))
+    cand = pd.DataFrame([{"name": n, "also_named": "", "sgg": g, "sgg_name": "x", "umd": "반송동", "jibun": "100", "score": 90.0}
+                         for n, g in (("A", "41597"), ("B", "41117"))])
+    TR.init_watchlist(cfg, cand)
+    class Bad(FakeApi):
+        def sync_month(self, sgg, ym, force=False):
+            if sgg == "41117":
+                raise RuntimeError("일시 오류")
+    ym = "202612"
+    api = Bad({("41597", ym): [_sale("41597", ym, 3, 50000)]})
+    res = TR.update(cfg, api, None, [ym], "2026-12-10", log=lambda *_: None)
+    assert res["41597-반송동-100"] == (1, 0) and res["41117-반송동-100"] == (0, 0)

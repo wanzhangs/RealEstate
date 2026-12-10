@@ -173,15 +173,25 @@ def update(cfg: dict, sale_api, rent_api, months: list[str], seen: str, log=prin
     hist = len(months) > 6
     codes = sgg_codes(wl, history=hist)
     sale_rows, rent_rows = [], []
+    failed = []
+    from .util import QuotaExceeded
     for i, sgg in enumerate(codes, 1):
         for ym in months:
-            if sale_api is not None:
-                sale_api.sync_month(sgg, ym, force=ym >= shift_ym(current_ym(), -2))
-                sale_rows += sale_api.read_month(sgg, ym)
-            if rent_api is not None:
-                rent_api.sync_month(sgg, ym, force=ym >= shift_ym(current_ym(), -2))
-                rent_rows += rent_api.read_month(sgg, ym)
+            for api, bucket in ((sale_api, sale_rows), (rent_api, rent_rows)):
+                if api is None:
+                    continue
+                try:
+                    api.sync_month(sgg, ym, force=ym >= shift_ym(current_ym(), -2))
+                except QuotaExceeded:
+                    raise
+                except Exception as e:  # noqa: BLE001  한 지역·한 달 실패가 전체를 멈추지 않게 (캐시된 값은 그대로 사용)
+                    failed.append(f"{sgg}/{ym}")
+                    log(f"  [건너뜀] {sgg} {ym}: {str(e)[:150]}")
+                bucket += api.read_month(sgg, ym)
         log(f"  [{i}/{len(codes)}] {sgg} {months[0]}~{months[-1]}")
+    total = len(codes) * len(months) * ((sale_api is not None) + (rent_api is not None))
+    if total and len(failed) == total:
+        raise RuntimeError("모든 지역 수집 실패 - API 키/서비스 상태 확인 필요")
     out = {}
     for _, lot in wl.iterrows():
         f_sale, f_rent = P.sale / f"{lot['lot_id']}.csv", P.rent / f"{lot['lot_id']}.csv"

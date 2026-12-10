@@ -39,7 +39,14 @@ jobs:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
           PYTHONUNBUFFERED: "1"
-        run: python -m aptscreen daily
+        run: |
+          set -o pipefail
+          python -m aptscreen daily 2>&1 | tee run.log
+      - name: 실패 원인 기록 (실행 기록에서 바로 보이게)
+        if: failure()
+        run: |
+          echo "::error title=daily 실패::$(tail -n 8 run.log | tr '\n' ' ' | cut -c1-900)"
+          { echo '### 실패 로그 (마지막 40줄)'; echo '```'; tail -n 40 run.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: 변경분 커밋
         run: |
           git config user.name "apt-report-bot"
