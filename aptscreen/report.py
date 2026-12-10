@@ -138,7 +138,9 @@ def build(cfg: dict, out_path: str | Path = "docs/index.html", new_days: int = 7
     rcfg = cfg.get("report") or {}
     sp = P.summary.with_name("shuttle_points.csv")
     shuttle = pd.read_csv(sp, encoding="utf-8-sig").fillna("").to_dict("records") if sp.exists() else []
-    data = {"generated": today(), "latest": latest, "newDays": new_days,
+    stp = Path(out_path).with_name("status.json")
+    status = json.loads(stp.read_text(encoding="utf-8")) if stp.exists() else {}
+    data = {"generated": status.get("run_at") or today(), "status": status, "latest": latest, "newDays": new_days,
             "work": {"name": w.get("name", "직장"), "lat": w.get("lat"), "lon": w.get("lon")},
             "center": {"name": c.get("name", ""), "lat": c.get("lat"), "lon": c.get("lon")},
             "rings": rcfg.get("rings", [10, 20, 30, 40]), "shuttle": shuttle,
@@ -237,7 +239,7 @@ const ppOf=t=>t&&t.sale_med&&t.pyeong?t.sale_med/t.pyeong:null;const ppS=t=>{con
 const med=a=>{a=a.filter(x=>x!=null).sort((x,y)=>x-y);if(!a.length)return null;const m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2};
 const sz=t=>`${t.area_type}㎡ · ${t.pyeong}평`;const farS=l=>l.far?Math.round(l.far)+'%':'–';const ageS=l=>l.build?`${l.build}년 (${l.age}년차)`:'?';
 const bucket=t=>t<=60?'s':t<=85?'m':'l';
-$('#meta').textContent=`생성 ${D.generated} · 관심 단지 ${D.lots.length}곳 · 원장 최신 계약일 ${D.latest||'–'} · 출처: 국토교통부 실거래가(매매·전월세)`;
+$('#meta').textContent=`마지막 갱신 ${D.generated}${D.status&&D.status.run_at?` (새 매매 ${D.status.new_sale}·전월세 ${D.status.new_rent}건)`:''} · 관심 단지 ${D.lots.length}곳 · 원장 최신 계약일 ${D.latest||'–'} · 출처: 국토교통부 실거래가(매매·전월세)`;
 [...new Set(D.lots.map(l=>l.region.split(' ')[0]))].sort().forEach(r=>$('#reg').insertAdjacentHTML('beforeend',`<option>${r}</option>`));
 const num=id=>{const v=parseFloat($(id).value);return isNaN(v)?null:v};
 function filt(){const aMin=num('#aMin'),aMax=num('#aMax'),farMax=num('#farMax'),pMin=num('#pMin'),pMax=num('#pMax'),rMin=num('#rMin'),rMax=num('#rMax'),hMin=num('#hMin'),dMax=num('#dMax');

@@ -170,8 +170,17 @@ def cmd_daily(ctx: Ctx, a):
         res = TR.update(ctx.cfg, ctx.molit(), ctx.rent(), TR.daily_months(3), TR.today())
     except QuotaExceeded as e:
         sys.exit(f"[중단] {e}")
-    print(f"새 매매 {sum(v[0] for v in res.values())}건, 새 전월세 {sum(v[1] for v in res.values())}건")
+    ns, nr = sum(v[0] for v in res.values()), sum(v[1] for v in res.values())
+    print(f"새 매매 {ns}건, 새 전월세 {nr}건")
     TR.compute_summary(ctx.cfg)
+    # 실행 기록: 매 실행마다 커밋이 남아 정상 동작 여부를 저장소에서 바로 확인할 수 있음
+    import datetime as _dt
+    import json as _json
+    from .util import KST
+    st = {"run_at": _dt.datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "new_sale": ns, "new_rent": nr,
+          "lots": len(TR.read_watchlist(ctx.cfg)), "runner": os.environ.get("GITHUB_ACTIONS") and "github" or "local"}
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(a.out).with_name("status.json").write_text(_json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"리포트: {RP.build(ctx.cfg, a.out)}")
 
 
