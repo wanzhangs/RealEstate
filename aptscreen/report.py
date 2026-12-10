@@ -303,11 +303,16 @@ tbody tr:hover{background:#f9fafb}tr.first td{border-top:2px solid #d0d5dd}.up{c
 .rlg{font-size:11px;color:var(--sub)}.rlg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 8px;vertical-align:-1px}
 .tip{position:absolute;pointer-events:none;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 3px 10px rgba(0,0,0,.15);z-index:20;white-space:nowrap}.hov{stroke:#667085;stroke-dasharray:3 3}
 .card{position:relative}.mapbtn{float:right;border:1px solid var(--line);background:#fff;border-radius:12px;padding:2px 10px;font-size:12px;cursor:pointer;color:var(--acc)}.mapbtn:hover{background:#eef4ff}.dd{color:var(--down,#1d4ed8)}
+.fbar{display:flex;gap:10px;align-items:center;padding:6px 16px 0;font-size:12px}.ftog{border:1px solid var(--line);background:#fff;border-radius:12px;padding:3px 12px;font-size:12px;cursor:pointer;color:var(--acc)}
+.filters.hide{display:none}
+nav{overflow-x:auto;white-space:nowrap}nav button{white-space:nowrap;flex:0 0 auto}
+@media(max-width:760px){.mapbar{font-size:11px}#map{height:70vh}}
 .rdb{font-size:10px;color:#fff;border-radius:6px;padding:0 5px;white-space:nowrap}.pop .rdx{font-size:12px;margin-top:6px;border-top:1px dashed var(--line);padding-top:5px}
 .dong-top{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-bottom:14px}
 .dong-top .c{border:1px solid #fde68a;background:#fffbeb;border-radius:10px;padding:8px 11px;font-size:12px;cursor:pointer}.dong-top .c b{font-size:14px}
 </style></head><body>
 <header><h1>관심 단지 시세 리포트</h1><div class="meta" id="meta"></div></header>
+<div class="fbar"><button id="ftog" class="ftog">필터 접기 ▲</button><span id="fsum" class="muted"></span></div>
 <div class="filters" id="filters">
  <div class="f">매매가 (억, 평형 기준)<div class="row"><input type="number" id="pMin" step="0.5" placeholder="최소"> ~ <input type="number" id="pMax" step="0.5" placeholder="최대"></div></div>
  <div class="f">전세가율 (%)<div class="row"><input type="number" id="rMin" step="5" placeholder="최소"> ~ <input type="number" id="rMax" step="5" placeholder="최대"></div></div>
@@ -421,7 +426,7 @@ const LeafletMap={init(){map=L.map('map');map.setView([37.42,127.05],10);
  const rz=L.layerGroup();Object.values(RZ).forEach(z=>{if(z.lat==null)return;L.marker([z.lat,z.lon],{icon:L.divIcon({className:'',html:`<div style="width:11px;height:11px;background:${RCOL[z.group]||'#98a2b3'};border:1.5px solid #fff;box-shadow:0 0 2px #000;opacity:.9"></div>`,iconSize:[11,11],iconAnchor:[6,6]})})
    .bindTooltip(`${z.zone} · ${z.kind} · ${z.stage}${z.supply?' · '+z.supply+'세대':''}${z.loc_src==='동 중심'?' (위치 근사)':''}`).addTo(rz)});
  if(Object.keys(RZ).length){rz.addTo(map);ov['정비구역']=rz}
- L.control.layers(base,ov,{position:'topright',collapsed:false}).addTo(map);this.g=L.layerGroup().addTo(map)},
+ L.control.layers(base,ov,{position:'topright',collapsed:innerWidth<760}).addTo(map);this.g=L.layerGroup().addTo(map)},
  clear(){this.g.clearLayers()},
  dot(e,r,fill){const l=e.l;const m=L.circleMarker([l.lat,l.lon],{radius:r,color:e.rec?'#f59e0b':'#1d2433',weight:e.rec?3:1,fillColor:fill,fillOpacity:.88}).bindPopup(popup(e),{maxWidth:460});
   m.bindTooltip((e.rec?'★ ':'')+l.name+' · '+eok((e.ts.find(t=>t.is_main)||e.ts[0]).sale_med));this.g.addLayer(m);(this.by=this.by||{})[l.id]=m},
@@ -540,7 +545,10 @@ function mark(sel,st){$$(sel+' th[data-k]').forEach(th=>{th.classList.toggle('as
 function cmpBy(get,st){return (a,b)=>{let x=get(a),y=get(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;const c=typeof x==='string'?x.localeCompare(y,'ko'):x-y;return st.asc?c:-c}}
 function tab(t){$$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));$$('.tab').forEach(x=>x.classList.toggle('on',x.id==='t-'+t));if(t==='map'){initMap();setTimeout(()=>{ML&&ML.resize();drawMap(LAST)},30)}}
 $$('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
-function render(){LAST=filt();recommend(LAST);$('#nLots').textContent=LAST.length;$('#nTypes').textContent=LAST.reduce((s,e)=>s+e.ts.length,0);drawMap(LAST);drawTable(LAST);drawDong(LAST);drawCards(LAST);drawNew(LAST)}
+function fsum(){const on=$$('#filters input[type=number],#filters input#q,#filters select').filter(i=>i.value).length+($$('#tChips input:not(:checked)').length?1:0);$('#fsum').textContent=`${LAST.length}단지 · 적용 중인 필터 ${on}개`}
+(()=>{let hide;try{hide=localStorage.getItem('fHide')}catch(e){}if(hide==null)hide=innerWidth<760?'1':'0';const set=h=>{$('#filters').classList.toggle('hide',h);$('#ftog').textContent=h?'필터 펼치기 ▼':'필터 접기 ▲';try{localStorage.setItem('fHide',h?'1':'0')}catch(e){};setTimeout(()=>ML&&ML.resize(),50)};
+ set(hide==='1');$('#ftog').onclick=()=>set(!$('#filters').classList.contains('hide'))})();
+function render(){LAST=filt();recommend(LAST);$('#nLots').textContent=LAST.length;$('#nTypes').textContent=LAST.reduce((s,e)=>s+e.ts.length,0);drawMap(LAST);drawTable(LAST);drawDong(LAST);drawCards(LAST);drawNew(LAST);fsum()}
 $$('#filters input,#filters select').forEach(i=>i.addEventListener('input',render));
 $('#colorBy').onchange=e=>{colorBy=e.target.value;legend();drawMap(LAST)};
 $('#reset').onclick=()=>{$$('#filters input[type=number],#q').forEach(i=>i.value='');$('#reg').value='';$('#rdF').value='';$('#nInMin').value='';$$('#tChips input').forEach(i=>i.checked=true);render()};
