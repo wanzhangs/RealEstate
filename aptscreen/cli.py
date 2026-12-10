@@ -142,6 +142,8 @@ def cmd_watch(ctx: Ctx, a):
         c = pd.read_csv(a.src, dtype={"sgg": str, "jibun": str}, encoding="utf-8-sig")
         wl = TR.init_watchlist(cfg, c, top=a.n, replace=a.replace)
         print(f"관심 단지 {len(wl)}곳 -> data/watchlist.csv")
+    elif a.action == "redev":
+        redev_refresh(ctx, force=True)
     elif a.action == "bldg":
         from .bldg import Bldg, fill
         out = fill(cfg, TR.read_watchlist(cfg), ctx.kakao(), Bldg(need("DATA_GO_KR_KEY"), ctx.kv))
@@ -163,6 +165,20 @@ def cmd_report(ctx: Ctx, a):
     print(f"리포트: {out}")
 
 
+def redev_refresh(ctx: Ctx, force: bool = False) -> dict:
+    """정비사업 자료 갱신 (7일에 1회). 실패해도 매일 실행은 계속."""
+    from . import redev as RD
+    if not (ctx.cfg.get("redev") or {}).get("enabled", True):
+        return {"ok": False, "msg": "config 에서 꺼짐"}
+    try:
+        kk = ctx.kakao() if os.environ.get("KAKAO_REST_KEY") else None
+        st = RD.refresh(ctx.cfg, need("DATA_GO_KR_KEY"), kk, TR.read_watchlist(ctx.cfg), force=force)
+    except Exception as e:  # noqa: BLE001
+        st = {"ok": False, "msg": f"정비사업 갱신 오류: {e}"}
+    print("정비사업:", ("구역 %s곳 (위치 %s곳) %s" % (st.get("n"), st.get("located"), st.get("at"))) if st.get("ok") else st.get("msg"))
+    return st
+
+
 def cmd_daily(ctx: Ctx, a):
     """GitHub Actions 용: 최근 3개월 매매·전월세 갱신 -> 지표 -> HTML."""
     if TR.read_watchlist(ctx.cfg).empty:
@@ -175,12 +191,14 @@ def cmd_daily(ctx: Ctx, a):
     ns, nr = sum(v[0] for v in res.values()), sum(v[1] for v in res.values())
     print(f"새 매매 {ns}건, 새 전월세 {nr}건")
     TR.compute_summary(ctx.cfg)
+    rst = redev_refresh(ctx)
     # 실행 기록: 매 실행마다 커밋이 남아 정상 동작 여부를 저장소에서 바로 확인할 수 있음
     import datetime as _dt
     import json as _json
     from .util import KST
     st = {"run_at": _dt.datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "new_sale": ns, "new_rent": nr,
-          "lots": len(TR.read_watchlist(ctx.cfg)), "runner": os.environ.get("GITHUB_ACTIONS") and "github" or "local"}
+          "lots": len(TR.read_watchlist(ctx.cfg)), "runner": os.environ.get("GITHUB_ACTIONS") and "github" or "local",
+          "redev": {k: rst.get(k) for k in ("ok", "msg", "n", "located", "at")}}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).with_name("status.json").write_text(_json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"리포트: {RP.build(ctx.cfg, a.out)}")
@@ -241,6 +259,13 @@ def cmd_doctor(ctx: Ctx, a):
             ok(f"세대수 예시: {lst[0].get('kaptName')} = {hh}" if hh else "기본정보에서 세대수 필드를 못 찾음 -> kapt.py HH_KEYS 확인")
         else:
             ng("단지목록 0건 -> config.yaml kapt.list_url / 활용신청 확인")
+    except Exception as e:  # noqa: BLE001
+        ng(f"{type(e).__name__}: {e}")
+    print("정비사업) 국토부 전국 도시정비사업 통합 데이터 (data.go.kr 15160169 활용신청 필요)")
+    try:
+        from . import redev as RD
+        z = RD.fetch(need("DATA_GO_KR_KEY"))
+        ok(f"{len(z)}개 구역, 단계 예: {', '.join(z['group'].value_counts().head(4).index)}")
     except Exception as e:  # noqa: BLE001
         ng(f"{type(e).__name__}: {e}")
     if a.codes:
@@ -307,7 +332,7 @@ def main(argv=None):
     s.add_argument("--from", dest="start")
     sub.add_parser("screen", help="필터+점수 -> output/")
     w = sub.add_parser("watch", help="관심 단지 관리")
-    w.add_argument("action", choices=["list", "init", "seed", "update", "bldg"])
+    w.add_argument("action", choices=["list", "init", "seed", "update", "bldg", "redev"])
     w.add_argument("--src", default="output/candidates.csv", help="init: screen 결과 CSV")
     w.add_argument("--n", type=int, default=None, help="init: 상위 n개만 (기본 전체)")
     w.add_argument("--months", type=int, default=3, help="update: 최근 몇 개월")

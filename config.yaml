@@ -105,3 +105,7 @@ molit:
 report:
   rings: [10, 20, 30, 40]  # (anchors 없을 때) 지도에 그릴 중심 반경(km)
   kakao_js_key: ""         # 카카오맵으로 그리려면 JavaScript 키 (또는 환경변수/Secret KAKAO_JS_KEY). 비우면 Leaflet 지도
+
+redev:                     # 재개발·재건축 진척 (국토부 전국 도시정비사업 통합 데이터, 연 1회 갱신 → 7일마다 확인)
+  enabled: true
+  near_km: 1.5             # 단지에서 이 반경 안의 정비구역을 '인근'으로 표시

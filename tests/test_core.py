@@ -437,3 +437,54 @@ def test_multi_anchor_screen(cfg):
                                      sg, WP, complexes=cx, log=lambda *_: None, center=anchors)
     assert set(ranked["name"]) == {"A단지", "D단지"}        # 서로 다른 기준점 반경 안
     assert all(ranked["n_in"] == 1) and "기준점(북·남)" in funnel[2][0]
+
+
+# ---------------------------------------------------------------- 정비사업
+def test_redev_stage_and_link(tmp_path):
+    import json as _j
+    import pandas as pd
+    from aptscreen import redev as RD
+    assert RD.stage_of("조합설립인가")[1] == "조합설립"
+    assert RD.stage_of("관리처분계획인가")[1] == "관리처분"
+    assert RD.stage_of("착공")[0] == 0.9
+    assert RD.city_key("서울", "강남구") == RD.wl_city_key("서울특별시 강남구")
+    assert RD.city_key("경기도", "용인시 수지구") == RD.wl_city_key("경기도 용인시 수지구")
+
+    class Resp:
+        def __init__(self, code, d): self.status_code, self._d, self.text = code, d, str(d)
+        def json(self): return self._d
+
+    class Sess:
+        def __init__(self, code=200): self.code = code
+        def get(self, url, params=None, timeout=None):
+            if "infuser" in url:
+                return Resp(200, {"paths": {"/15160169/v1/uddi:abc": {}}})
+            assert url.endswith("uddi:abc")
+            if self.code != 200:
+                return Resp(self.code, {"msg": "no"})
+            return Resp(200, {"totalCount": 3, "data": [
+                {"시도": "경기도", "시군구": "용인시 수지구", "구역명칭": "신정마을주공1단지 재건축", "현 사업추진단계": "조합설립인가", "사업유형": "재건축", "사업시행자": "조합", "공급 예정 세대수": "1,500"},
+                {"시도": "경기도", "시군구": "용인시 수지구", "구역명칭": "풍덕천2구역", "현 사업추진단계": "관리처분인가", "사업유형": "재개발", "사업시행자": "조합", "공급 예정 세대수": ""},
+                {"시도": "부산광역시", "시군구": "해운대구", "구역명칭": "우동3구역", "현 사업추진단계": "착공", "사업유형": "재개발"}]})
+
+    class FakeKakao:
+        def keyword(self, q):
+            if "풍덕천2" in q:
+                return [{"x": "127.095", "y": "37.322", "address_name": "경기 용인시 수지구 풍덕천동 1", "place_name": "풍덕천2구역"}]
+            return []
+        def geocode(self, q): return None
+
+    cfg = {"paths": {"data": str(tmp_path)}}
+    wl = pd.DataFrame({"sgg_name": ["경기도 용인시 수지구"]})
+    st = RD.refresh(cfg, "k", None, wl, session=Sess(403))
+    assert not st["ok"] and "활용신청" in st["msg"]
+    st = RD.refresh(cfg, "k", FakeKakao(), wl, session=Sess())
+    assert st["ok"] and st["n"] == 2 and st["located"] == 1
+    lots = [{"name": "신정마을주공1", "names": "신정마을주공1", "sgg_name": "경기도 용인시 수지구", "lat": 37.3217, "lon": 127.0917}]
+    zones, rst = RD.link(cfg, lots)
+    rd = lots[0]["rd"]
+    assert zones[rd["self"]]["group"] == "조합설립"
+    assert len(rd["near"]) == 1 and zones[rd["near"][0]["i"]]["group"] == "관리처분"
+    assert RD.lot_score(rd, zones) == 0.45
+    # 7일 안에는 다시 받지 않음 (실패 세션이어도 예전 자료 유지)
+    assert RD.refresh(cfg, "k", None, wl, session=Sess(500))["ok"]
