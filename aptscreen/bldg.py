@@ -104,7 +104,7 @@ def fill(cfg: dict, wl: pd.DataFrame, kakao, bldg: Bldg, log=print) -> pd.DataFr
     p = Path(cfg["paths"]["data"]) / "building.csv"
     have = pd.read_csv(p, dtype={"lot_id": str, "b_code": str}, encoding="utf-8-sig") if p.exists() else pd.DataFrame(columns=COLS)
     done = set(have.loc[have["src"].isin(["총괄표제부", "표제부"]), "lot_id"]) if len(have) else set()
-    rows = [r for _, r in have.iterrows() if r["lot_id"] in done]
+    rows = [r.to_dict() for _, r in have.iterrows() if r["lot_id"] in done]
     errors = 0
     for _, lot in wl.iterrows():
         if lot["lot_id"] in done:
