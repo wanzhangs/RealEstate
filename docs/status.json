@@ -1,5 +1,5 @@
 {
- "run_at": "2026-12-11 00:36",
+ "run_at": "2026-12-11 00:40",
  "new_sale": 0,
  "new_rent": 0,
  "lots": 133,
@@ -10,5 +10,8 @@
   "n": 292,
   "located": 204,
   "at": "2026-12-10 23:30"
+ },
+ "bldg": {
+  "msg": "'dict' object has no attribute 'dtype'"
  }
 }
