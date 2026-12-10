@@ -302,7 +302,7 @@ tbody tr:hover{background:#f9fafb}tr.first td{border-top:2px solid #d0d5dd}.up{c
 .sbar{display:inline-flex;height:9px;border-radius:3px;overflow:hidden;vertical-align:middle;background:#eef0f3}.sbar i{display:block;height:100%}
 .rlg{font-size:11px;color:var(--sub)}.rlg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 8px;vertical-align:-1px}
 .tip{position:absolute;pointer-events:none;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 3px 10px rgba(0,0,0,.15);z-index:20;white-space:nowrap}.hov{stroke:#667085;stroke-dasharray:3 3}
-.card{position:relative}.dd{color:var(--down,#1d4ed8)}
+.card{position:relative}.mapbtn{float:right;border:1px solid var(--line);background:#fff;border-radius:12px;padding:2px 10px;font-size:12px;cursor:pointer;color:var(--acc)}.mapbtn:hover{background:#eef4ff}.dd{color:var(--down,#1d4ed8)}
 .rdb{font-size:10px;color:#fff;border-radius:6px;padding:0 5px;white-space:nowrap}.pop .rdx{font-size:12px;margin-top:6px;border-top:1px dashed var(--line);padding-top:5px}
 .dong-top{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-bottom:14px}
 .dong-top .c{border:1px solid #fde68a;background:#fffbeb;border-radius:10px;padding:8px 11px;font-size:12px;cursor:pointer}.dong-top .c b{font-size:14px}
@@ -424,7 +424,8 @@ const LeafletMap={init(){map=L.map('map');map.setView([37.42,127.05],10);
  L.control.layers(base,ov,{position:'topright',collapsed:false}).addTo(map);this.g=L.layerGroup().addTo(map)},
  clear(){this.g.clearLayers()},
  dot(e,r,fill){const l=e.l;const m=L.circleMarker([l.lat,l.lon],{radius:r,color:e.rec?'#f59e0b':'#1d2433',weight:e.rec?3:1,fillColor:fill,fillOpacity:.88}).bindPopup(popup(e),{maxWidth:460});
-  m.bindTooltip((e.rec?'★ ':'')+l.name+' · '+eok((e.ts.find(t=>t.is_main)||e.ts[0]).sale_med));this.g.addLayer(m)},
+  m.bindTooltip((e.rec?'★ ':'')+l.name+' · '+eok((e.ts.find(t=>t.is_main)||e.ts[0]).sale_med));this.g.addLayer(m);(this.by=this.by||{})[l.id]=m},
+ focus(id,l){map.setView([l.lat,l.lon],15);const m=(this.by||{})[id];if(m)m.openPopup()},
  resize(){map&&map.invalidateSize()}};
 // --- 카카오맵 구현
 const KakaoMap={init(){const K=kakao.maps;const c=new K.LatLng(37.42,127.05);
@@ -440,7 +441,8 @@ const KakaoMap={init(){const K=kakao.maps;const c=new K.LatLng(37.42,127.05);
  dot(e,r,fill){const K=kakao.maps,l=e.l,ll=new K.LatLng(l.lat,l.lon);const d=document.createElement('div');
   d.className='kdot';d.style.cssText=`width:${2*r}px;height:${2*r}px;background:${fill};border:${e.rec?3:1}px solid ${e.rec?'#f59e0b':'#1d2433'}`;d.title=(e.rec?'★ ':'')+l.name;
   d.onclick=ev=>{ev.stopPropagation();const p=document.createElement('div');p.className='kpop';p.innerHTML='<span class="kx">×</span>'+popup(e);p.querySelector('.kx').onclick=()=>this.pop.setMap(null);this.pop.setContent(p);this.pop.setPosition(ll);this.pop.setMap(map)};
-  const o=new K.CustomOverlay({position:ll,content:d,map});this.items.push(o)},
+  const o=new K.CustomOverlay({position:ll,content:d,map});this.items.push(o);(this.by=this.by||{})[l.id]=()=>d.onclick({stopPropagation(){}})},
+ focus(id,l){map.setCenter(new kakao.maps.LatLng(l.lat,l.lon));map.setLevel(4);const f=(this.by||{})[id];if(f)f()},
  resize(){map&&map.relayout()}};
 function initMap(){if(map)return;if(D.kakaoKey&&window.kakao&&kakao.maps){ML=KakaoMap}else if(typeof L!=='undefined'){ML=LeafletMap}else return;ML.init()}
 function drawMap(F){if(!ML||!map)return;ML.clear();F.forEach(e=>{if(e.l.lat==null)return;ML.dot(e,4+Math.sqrt((e.l.hh||300)/100)*2.2,colorOf(rep(e),colorBy))})}
@@ -499,7 +501,7 @@ sortable('#dtbl',DS,drawDong);
 // ---------- 추이
 const sel={};
 function card(e){const l=e.l,ts=e.ts,cur=sel[l.id]&&ts.find(t=>t.area_type===sel[l.id])?sel[l.id]:(ts.find(t=>t.is_main)||ts[0]).area_type;const t=ts.find(x=>x.area_type===cur);
- return `<div class="card" id="c-${l.id}" data-k="${l.id}|${cur}"><h3>${l.name}${e.recScore!=null?` <span style="color:#b54708;font-size:13px">${e.recScore.toFixed(0)}점</span>`:''}</h3><div class="sub">${l.region} ${l.umd} ${l.jibun} · 준공 ${ageS(l)} · ${l.hh?l.hh.toLocaleString()+'세대':'세대수 ?'} · ${l.station??''} ${l.walk??''}m · ${l.shuttle??''}${l.names.includes('·')?' · 같은 지번: '+l.names:''}<br>용적률 <b>${farS(l)}</b> · 정비구역 ${selfB(l)}${stageBar(zonesOf([l]),90)}</div>
+ return `<div class="card" id="c-${l.id}" data-k="${l.id}|${cur}"><h3>${l.name}${e.recScore!=null?` <span style="color:#b54708;font-size:13px">${e.recScore.toFixed(0)}점</span>`:''}<button class="mapbtn" onclick="goMap('${l.id}')" title="지도 탭에서 이 단지 위치로 이동">🗺 지도에서 보기</button></h3><div class="sub">${l.region} ${l.umd} ${l.jibun} · 준공 ${ageS(l)} · ${l.hh?l.hh.toLocaleString()+'세대':'세대수 ?'} · ${l.station??''} ${l.walk??''}m · ${l.shuttle??''}${l.names.includes('·')?' · 같은 지번: '+l.names:''}<br>용적률 <b>${farS(l)}</b> · 정비구역 ${selfB(l)}${stageBar(zonesOf([l]),90)}</div>
  <div class="tbtn">${ts.map(x=>`<button class="${x.area_type===cur?'on':''}" onclick="sel['${l.id}']=${x.area_type};redrawCard('${l.id}')">${sz(x)}</button>`).join('')}</div>
  <div class="nums"><span>매매 중위 <b>${eok(t.sale_med)}</b></span><span class="${cl(t.sale_yoy)}">전년비 ${pct(t.sale_yoy)}</span><span class="${cl(t.vs_peak)}">고점비 ${pct(t.vs_peak)}</span>
  <span>전세 중위 <b>${eok(t.jeonse_med)}</b></span><span>전세가율 <b>${pct(t.jeonse_ratio,false)}</b></span><span class="muted">최근 매매 ${t.last_sale_date??'–'} ${t.last_sale_price?eok(t.last_sale_price):''}</span>
@@ -523,6 +525,7 @@ document.addEventListener('mousemove',ev=>{const sv=ev.target.closest&&ev.target
  const r=M.s[i]&&M.j[i]?M.j[i]/M.s[i]:(M.s3[i]&&M.j3[i]?M.j3[i]/M.s3[i]:null);
  TIP.innerHTML=`<b>${M.m[i]}</b><br>매매 중위 <b>${eok(M.s[i])}</b> <span class="muted">(${M.sn[i]}건 · 3개월 ${eok(M.s3[i])})</span><br>전세 중위 <b>${eok(M.j[i])}</b> <span class="muted">(${M.jn[i]}건 · 3개월 ${eok(M.j3[i])})</span><br>전세가율 <b>${pct(r,false)}</b>${M.s[i]&&M.j[i]?'':' <span class="muted">(3개월 기준)</span>'}`;
  TIP.style.display='';TIP.style.left=(ev.pageX+14)+'px';TIP.style.top=(ev.pageY+12)+'px'});
+function goMap(id){const e=LAST.find(x=>x.l.id===id);if(!e||e.l.lat==null)return;tab('map');setTimeout(()=>{ML&&ML.focus&&ML.focus(id,e.l);window.scrollTo({top:0,behavior:'smooth'})},120)}
 function goTrend(id){tab('trend');setTimeout(()=>{const c=document.getElementById('c-'+id);if(c){c.scrollIntoView({behavior:'smooth',block:'center'});c.style.outline='2px solid var(--acc)';setTimeout(()=>c.style.outline='',1500)}},50)}
 // ---------- 신규
 const NS={k:'seen',asc:false};
