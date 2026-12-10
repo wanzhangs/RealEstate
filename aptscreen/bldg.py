@@ -51,7 +51,17 @@ class Bldg:
         if self.kv.has(ck):
             return self.kv.get(ck)
         self.kv.hit("bldg", self.limit)
-        r = self.s.get(f"{BASE}/{op}", params={"serviceKey": self.key, "_type": "json", "numOfRows": 100, "pageNo": 1, **params}, timeout=30)
+        import time
+        for k, wait in enumerate((0, 5, 15, 30)):   # 일시 오류(타임아웃·5xx·빈 응답)는 잠시 뒤 다시
+            time.sleep(wait)
+            try:
+                r = self.s.get(f"{BASE}/{op}", params={"serviceKey": self.key, "_type": "json", "numOfRows": 100, "pageNo": 1, **params}, timeout=30)
+                if getattr(r, "status_code", 200) >= 500 or not r.text.strip():
+                    raise requests.RequestException(f"HTTP {r.status_code}")
+                break
+            except requests.RequestException:
+                if k == 3:
+                    raise
         r.raise_for_status()
         txt = r.text.strip()
         if txt.startswith("<"):  # 게이트웨이 오류는 XML 로 옴

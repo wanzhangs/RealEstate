@@ -165,6 +165,24 @@ def cmd_report(ctx: Ctx, a):
     print(f"리포트: {out}")
 
 
+def bldg_topup(ctx: Ctx) -> None:
+    """건축물대장(세대수·용적률)을 못 가져온 단지만 다시 조회. 실패해도 매일 실행은 계속."""
+    from .bldg import Bldg, fill
+    p = Path(ctx.cfg["paths"]["data"]) / "building.csv"
+    wl = TR.read_watchlist(ctx.cfg)
+    try:
+        have = pd.read_csv(p, encoding="utf-8-sig") if p.exists() else pd.DataFrame(columns=["lot_id", "src"])
+        ok_ids = set(have.loc[have["src"].isin(["총괄표제부", "표제부"]), "lot_id"])
+        todo = wl[~wl["lot_id"].isin(ok_ids)]
+        if todo.empty or not os.environ.get("KAKAO_REST_KEY"):
+            return
+        print(f"건축물대장 재조회: {len(todo)}곳")
+        out = fill(ctx.cfg, wl, ctx.kakao(), Bldg(need("DATA_GO_KR_KEY"), ctx.kv))
+        print(f"건축물대장: 세대수 확인 {out['hh_bldg'].notna().sum()}/{len(out)}")
+    except Exception as e:  # noqa: BLE001
+        print(f"건축물대장 재조회 오류(건너뜀): {e}")
+
+
 def redev_refresh(ctx: Ctx, force: bool = False) -> dict:
     """정비사업 자료 갱신 (7일에 1회). 실패해도 매일 실행은 계속."""
     from . import redev as RD
@@ -191,6 +209,7 @@ def cmd_daily(ctx: Ctx, a):
     ns, nr = sum(v[0] for v in res.values()), sum(v[1] for v in res.values())
     print(f"새 매매 {ns}건, 새 전월세 {nr}건")
     TR.compute_summary(ctx.cfg)
+    bldg_topup(ctx)
     rst = redev_refresh(ctx)
     # 실행 기록: 매 실행마다 커밋이 남아 정상 동작 여부를 저장소에서 바로 확인할 수 있음
     import datetime as _dt
