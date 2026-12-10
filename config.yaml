@@ -11,12 +11,14 @@ anchors:                   # 반경 기준점. 하나라도 마지막 반경 안
     lat: 37.5657
     lon: 126.9769
     rings: [10, 20, 30]
+    report_rings: [10, 20]   # 리포트 표시·점수용 (단지 선정은 rings)
     weight: 1.0
     color: "#0f766e"
   - name: "강남역"
     lat: 37.4979
     lon: 127.0276
     rings: [10, 20, 30]
+    report_rings: [10, 20]   # 리포트 표시·점수용 (단지 선정은 rings)
     weight: 1.0
     color: "#1d4ed8"
   - name: "판교역"

@@ -44,7 +44,7 @@ def chart(sale: pd.DataFrame, rent: pd.DataFrame, t: int, start="2021-01", w=560
     idx = {m: i for i, m in enumerate(months)}
     vals = pd.concat([s["price"] if len(s) else pd.Series(dtype=float), j["deposit"] if len(j) else pd.Series(dtype=float)]).dropna()
     if vals.empty:
-        return '<div class="nochart">거래 없음</div>'
+        return '<div class="nochart">거래 없음</div>', None
     lo, hi = vals.min() * 0.9, vals.max() * 1.05
     L, R, T, B = 44, 8, 8, 20
     X = lambda m: L + (w - L - R) * idx[m] / max(len(months) - 1, 1)  # noqa: E731
@@ -65,16 +65,54 @@ def chart(sale: pd.DataFrame, rent: pd.DataFrame, t: int, start="2021-01", w=560
         if len(pts) >= 2:
             out.append(f'<polyline class="{klass}" points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in pts)}"/>')
 
+    meta = {"m": months, "x0": L, "x1": w - R, "w": w, "s": [None] * len(months), "sn": [0] * len(months),
+            "j": [None] * len(months), "jn": [0] * len(months), "s3": [None] * len(months), "j3": [None] * len(months)}
     if len(s):
         s["ym"] = s["date"].astype(str).str[:7]
+        g = s.groupby("ym")["price"]
+        for m, v in g.median().items():
+            if m in idx:
+                meta["s"][idx[m]] = round(float(v))
+        for m, v in g.size().items():
+            if m in idx:
+                meta["sn"][idx[m]] = int(v)
+        r3 = g.median().rolling(3, min_periods=1).median()
+        for m, v in r3.items():
+            if m in idx:
+                meta["s3"][idx[m]] = round(float(v))
+        meta.update(drawdown(r3))
         for _, r in s[s["ym"].isin(idx.keys())].iterrows():
             out.append(f'<circle cx="{X(r["ym"]):.1f}" cy="{Y(r["price"]):.1f}" r="2" class="dot"><title>{E(str(r["date"]))} {r["floor"]}층 {eok(r["price"])}</title></circle>')
         line(s.groupby("ym")["price"].median().rolling(3, min_periods=1).median(), "sale")
     if len(j):
         j["ym"] = j["date"].astype(str).str[:7]
+        gj = j.groupby("ym")["deposit"]
+        for m, v in gj.median().items():
+            if m in idx:
+                meta["j"][idx[m]] = round(float(v))
+        for m, v in gj.size().items():
+            if m in idx:
+                meta["jn"][idx[m]] = int(v)
+        for m, v in gj.median().rolling(3, min_periods=1).median().items():
+            if m in idx:
+                meta["j3"][idx[m]] = round(float(v))
         line(j.groupby("ym")["deposit"].median().rolling(3, min_periods=1).median(), "jeonse")
-    out.append("</svg>")
-    return "".join(out)
+    out.append(f'<line class="hov" x1="0" x2="0" y1="{T}" y2="{h - B}" style="display:none"/></svg>')
+    return "".join(out), meta
+
+
+def drawdown(r3: pd.Series, peak_from="2021-01", peak_to="2022-12", trough_to="2023-12") -> dict:
+    """하락기 낙폭: 3개월 이동중위 기준 2021~2022 고점 → 그 뒤 2023년 말까지 저점."""
+    r3 = r3.dropna()
+    pk = r3[(r3.index >= peak_from) & (r3.index <= peak_to)]
+    if pk.empty:
+        return {}
+    pm = pk.idxmax()
+    tr = r3[(r3.index > pm) & (r3.index <= trough_to)]
+    if tr.empty:
+        return {}
+    tm = tr.idxmin()
+    return {"dd": round(float(tr[tm] / pk[pm] - 1), 4), "dd_pm": pm, "dd_pv": round(float(pk[pm])), "dd_tm": tm, "dd_tv": round(float(tr[tm]))}
 
 
 def build(cfg: dict, out_path: str | Path = "docs/index.html", new_days: int = 7) -> Path:
@@ -98,7 +136,7 @@ def build(cfg: dict, out_path: str | Path = "docs/index.html", new_days: int = 7
             break
     min_hh = cfg["liquidity"]["min_households"]
     excluded = []
-    lots, charts, new, latest = [], {}, [], ""
+    lots, charts, chm, new, latest = [], {}, {}, [], ""
     for _, lot in wl.iterrows():
         lid = lot["lot_id"]
         b0 = bd.get(lid, {})
@@ -119,7 +157,11 @@ def build(cfg: dict, out_path: str | Path = "docs/index.html", new_days: int = 7
                                                 "n_jeonse_listings", "listing_date")}
             d["area_type"] = int(d["area_type"])
             types.append(d)
-            charts[f"{lid}|{d['area_type']}"] = chart(sv, rent, d["area_type"])
+            svg, cm = chart(sv, rent, d["area_type"])
+            charts[f"{lid}|{d['area_type']}"] = svg
+            if cm:
+                chm[f"{lid}|{d['area_type']}"] = cm
+                d.update({k: cm.get(k) for k in ("dd", "dd_pm", "dd_pv", "dd_tm", "dd_tv")})
         b = bd.get(lid, {})
         hh_b = _clean(b.get("hh_bldg"))
         build = _clean(lot["build_year"])
@@ -180,7 +222,8 @@ def build(cfg: dict, out_path: str | Path = "docs/index.html", new_days: int = 7
     sdk = (f'<script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey={data["kakaoKey"]}&autoload=false"></script>'
            if data["kakaoKey"] else "")
     tmpl = TEMPLATE.replace("__KAKAO_SDK__", sdk).replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")) \
-                   .replace("__CHARTS__", json.dumps(charts, ensure_ascii=False).replace("</", "<\\/"))
+                   .replace("__CHARTS__", json.dumps(charts, ensure_ascii=False).replace("</", "<\\/")) \
+                   .replace("__CHM__", json.dumps(chm, ensure_ascii=False, separators=(",", ":")))
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(tmpl, encoding="utf-8")
@@ -202,7 +245,10 @@ def _anchors(cfg: dict, meta: dict, work: dict) -> list[dict]:
         c = meta.get("center") or cfg.get("center") or {}
         out = [{"name": c.get("name", "중심"), "lat": c.get("lat"), "lon": c.get("lon"),
                 "rings": (cfg.get("report") or {}).get("rings", [10, 20, 30, 40]), "weight": 1.0, "color": ""}] if c.get("lat") else []
+    rr = {a["name"]: a.get("report_rings") for a in (cfg.get("anchors") or []) if a.get("report_rings")}
     for i, a in enumerate(out):
+        if rr.get(a["name"]):   # 리포트 표시·점수용 반경 (선정은 rings 그대로)
+            a["rings"] = [float(x) for x in rr[a["name"]]]
         a["color"] = a.get("color") or pal[i % len(pal)]
         a["is_work"] = bool(work.get("lat")) and abs(a["lat"] - float(work["lat"])) < 1e-4 and abs(a["lon"] - float(work["lon"])) < 1e-4
     return out
@@ -253,6 +299,10 @@ tbody tr:hover{background:#f9fafb}tr.first td{border-top:2px solid #d0d5dd}.up{c
 .wpanel label{display:flex;align-items:center;gap:6px;min-width:190px}.wpanel input[type=range]{width:90px}.wpanel b{width:26px;text-align:right}
 .wpanel .tot{margin-left:auto;color:var(--sub)}.bars{display:flex;height:7px;border-radius:4px;overflow:hidden;margin:5px 0 3px;background:#eef0f3}.bars i{display:block;height:100%}
 .score{font-size:18px;font-weight:700;color:#b54708;float:right}
+.sbar{display:inline-flex;height:9px;border-radius:3px;overflow:hidden;vertical-align:middle;background:#eef0f3}.sbar i{display:block;height:100%}
+.rlg{font-size:11px;color:var(--sub)}.rlg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 8px;vertical-align:-1px}
+.tip{position:absolute;pointer-events:none;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 3px 10px rgba(0,0,0,.15);z-index:20;white-space:nowrap}.hov{stroke:#667085;stroke-dasharray:3 3}
+.card{position:relative}.dd{color:var(--down,#1d4ed8)}
 .rdb{font-size:10px;color:#fff;border-radius:6px;padding:0 5px;white-space:nowrap}.pop .rdx{font-size:12px;margin-top:6px;border-top:1px dashed var(--line);padding-top:5px}
 .dong-top{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-bottom:14px}
 .dong-top .c{border:1px solid #fde68a;background:#fffbeb;border-radius:10px;padding:8px 11px;font-size:12px;cursor:pointer}.dong-top .c b{font-size:14px}
@@ -281,7 +331,8 @@ tbody tr:hover{background:#f9fafb}tr.first td{border-top:2px solid #d0d5dd}.up{c
 <div class="tab" id="t-dong"><h3 style="margin:2px 0 8px;font-size:15px">추천 단지 <span class="muted" style="font-weight:400;font-size:12px">— 현재 필터 결과를 추천 점수(100점)로 정렬한 상위 10</span></h3>
  <div class="wpanel" id="wpanel"></div>
  <div class="dong-top" id="recs"></div>
- <div class="scroll"><table id="dtbl"><thead><tr><th class="l" data-k="dong">동네</th><th data-k="sc">동네점수</th><th data-k="n">단지</th><th data-k="pp">평당가 중위</th><th data-k="lo">평당가 범위</th><th data-k="ratio">전세가율 중위</th><th data-k="yoy">전년비 중위</th><th data-k="ck">가까운 기준점 km</th><th data-k="rdn">정비구역(조합↑)</th><th class="l" data-k="rec">동네 추천 단지</th></tr></thead><tbody></tbody></table></div>
+ <div class="scroll"><table id="dtbl"><thead><tr><th class="l" data-k="dong">동네</th><th data-k="sc">동네점수</th><th data-k="n">단지</th><th data-k="sale">매매 중위</th><th data-k="pp">평당가 중위</th><th data-k="lo">평당가 범위</th><th data-k="ratio">전세가율 중위</th><th data-k="yoy">전년비 중위</th><th class="anc-th" data-k="a0"></th><th data-k="far">용적률 중위</th><th class="l" data-k="rdn">정비구역 (단계 비율·수)</th><th class="l" data-k="rec">동네 추천 단지</th><th data-k="rsale">추천 단지 매매</th></tr></thead><tbody></tbody></table></div>
+ <div class="rlg" id="rlg"></div>
  <div class="note">평당가 = 대표 평형 매매 중위 ÷ 전용평(전용㎡ ÷ 3.3058). 공급면적 기준 평당가보다 약 25~30% 높게 나옵니다.<br>
  추천 점수(100점) = 아래 9개 항목 점수(각 0~1)의 가중 평균 × 100. 가중치는 위 슬라이더로 바꿀 수 있고 이 브라우저에 저장됩니다.<br>
  · 거래활발: 하락기(2022.1~2023.6) 회전율 지역 내 백분위 · 역: 도보 400m 이내 만점, 800m 0.4 · 셔틀: 삼성 운행빈도(많음 1/보통 .7/적음 .3)×0.7 + 하이닉스 배정 0.3 · 학교: 단지 내 1, 인접 0.6 · 기준점 접근성: 기준점마다 첫 반경 안 1점, 반경 한 칸마다 1/n 감소(마지막 반경 밖 5km에서 0), 기준점 가중 평균(DSR 1.3, 나머지 1.0) → 여러 기준점에 가까울수록 높음<br>
@@ -293,12 +344,12 @@ tbody tr:hover{background:#f9fafb}tr.first td{border-top:2px solid #d0d5dd}.up{c
  <th data-k="yoy">전년비</th><th data-k="peak">21~22 고점비</th><th class="l" data-k="last">최근 매매</th><th data-k="jeonse">전세 중위</th><th data-k="ratio">전세가율</th>
  <th data-k="wolse">월세 (보증금/월)</th><th data-k="ask">호가</th><th data-k="nl">매물</th><th data-k="hh">세대</th><th data-k="build">준공 (연차)</th><th data-k="far">용적률</th><th data-k="walk">역 도보</th><th class="l" data-k="ck">반경 안 기준점 (km)</th><th class="l" data-k="rd">정비사업</th><th data-k="dist">직장 km</th></tr></thead><tbody></tbody></table></div>
  <div class="note">매매 중위 = 최근 3개월(2건 미만이면 6개월) · 전세 중위 = 최근 6개월 · 전세가율 = 전세 중위 ÷ 최근 6개월 매매 중위 · 거래 5건 이상인 평형만 · 평 = 전용면적 ÷ 3.3058 (공급 평형 아님) · 용적률·세대수 = 건축물대장 · 굵은 선 = 단지 구분, <span class="main-t">대표</span> = 매매 최다 평형</div></div>
-<div class="tab" id="t-trend"><div class="cards" id="cards"></div></div>
+<div class="tab" id="t-trend"><div class="mapbar">정렬 <select id="cSort"><option value="rs">추천 점수 높은 순</option><option value="sale">매매가 높은 순</option><option value="sale_a">매매가 낮은 순</option><option value="pp">평당가 높은 순</option><option value="pp_a">평당가 낮은 순</option><option value="ratio">전세가율 높은 순</option><option value="dd">하락기 낙폭 작은 순</option><option value="dd_a">하락기 낙폭 큰 순</option><option value="yoy">전년비 높은 순</option><option value="far_a">용적률 낮은 순</option><option value="rd">정비구역 많은 순</option><option value="name">이름순</option></select> <span class="muted">기준 평형: 추천 기준 평형(없으면 대표 평형) · 차트에 마우스를 올리면 그 달의 중위가·거래 수</span></div><div class="cards" id="cards"></div></div>
 <div class="tab" id="t-new"><div class="scroll"><table id="ntbl"><thead><tr><th class="l" data-k="seen">발견일</th><th class="l" data-k="name">단지</th><th data-k="sc">종합점수</th><th class="l" data-k="kind">구분</th><th class="l" data-k="date">계약일</th><th data-k="area">전용㎡</th><th>층</th><th data-k="amt">금액</th></tr></thead><tbody id="newb"></tbody></table></div>
  <div class="note">실거래는 계약 후 30일 안에 신고되므로, '발견일'은 이 리포트가 처음 본 날입니다. 취소된 매매는 다른 탭 집계에서 제외됩니다.</div></div>
 </main>
 <script>
-const D=__DATA__;const CH=__CHARTS__;
+const D=__DATA__;const CH=__CHARTS__;const CHM=__CHM__;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const eok=v=>v==null?'–':(v/10000).toFixed(2)+'억', pct=(v,s=true)=>v==null?'–':((s&&v>0?'+':'')+(v*100).toFixed(s?1:0)+'%'), cl=v=>v==null?'':v>0?'up':v<0?'down':'';
 const ppOf=t=>t&&t.sale_med&&t.pyeong?t.sale_med/t.pyeong:null;const ppS=t=>{const v=ppOf(t);return v?Math.round(v).toLocaleString()+'만':'–'};
@@ -317,6 +368,11 @@ const rdS=(l,full)=>{const rd=l.rd;if(!rd)return '–';const s=rd.self!=null?RZ[
  const adv=nz.filter(z=>z.prog>=0.45);
  if(!full)return (s?`<span class="rdb" style="background:${RCOL[s.group]||'#98a2b3'}" title="${s.zone} · ${s.stage}">본 단지 ${s.group}</span> `:'')+(nz.length?`<span class="muted" title="${nz.map(z=>z.zone+' '+z.group+' '+z.d+'km').join('\n')}">인근 ${nz.length}${adv.length?` (조합↑ ${adv.length})`:''}</span>`:(s?'':'<span class="muted">없음</span>'));
  return (s?`<div><b>본 단지 재건축</b>: ${zS(s)} · ${s.stage}${s.operator?' · '+s.operator:''}</div>`:'')+(nz.length?`<div><b>반경 ${(D.redev||{}).nearKm}km 정비구역</b> ${nz.length}곳<br>${nz.slice(0,6).map(z=>`${zS(z)} ${z.d}km${z.loc_src==='동 중심'?'<span class="muted">(위치 근사)</span>':''}`).join('<br>')}</div>`:'')};
+const RORD=['예정·계획','구역지정','추진위','조합설립','사업시행인가','관리처분','착공·이주','준공'];
+const zonesOf=ls=>{const S=new Set();ls.forEach(l=>{const rd=l.rd||{};if(rd.self!=null)S.add(rd.self);(rd.near||[]).forEach(n=>S.add(n.i))});return [...S].map(i=>RZ[i]).filter(z=>z&&z.zone)};
+function stageBar(zs,w=110){if(!zs.length)return '<span class="muted">없음</span>';const c={};zs.forEach(z=>c[z.group]=(c[z.group]||0)+1);const ks=RORD.filter(k=>c[k]).concat(Object.keys(c).filter(k=>!RORD.includes(k)));
+ return `<span class="sbar" style="width:${w}px" title="${ks.map(k=>k+' '+c[k]).join(' · ')}\n${zs.slice(0,12).map(z=>z.zone+' ('+z.group+')').join('\n')}">${ks.map(k=>`<i style="flex:${c[k]};background:${RCOL[k]||'#98a2b3'}"></i>`).join('')}</span> <b>${zs.length}</b>`}
+const selfB=l=>{const rd=l.rd||{};const z=rd.self!=null?RZ[rd.self]:null;return z?`<span class="rdb" style="background:${RCOL[z.group]||'#98a2b3'}" title="${z.zone} · ${z.stage}">본 단지 ${z.group}</span> `:''};
 const sz=t=>`${t.area_type}㎡ · ${t.pyeong}평`;const farS=l=>l.far?Math.round(l.far)+'%':'–';const ageS=l=>l.build?`${l.build}년 (${l.age}년차)`:'?';
 const bucket=t=>t<=60?'s':t<=85?'m':'l';
 $('#meta').textContent=`마지막 갱신 ${D.generated}${D.status&&D.status.run_at?` (새 매매 ${D.status.new_sale}·전월세 ${D.status.new_rent}건)`:''} · 관심 단지 ${D.lots.length}곳${D.excluded&&D.excluded.length?` (세대수 미확인·${D.minHH}세대 미만 ${D.excluded.length}곳 제외)`:''} · 원장 최신 계약일 ${D.latest||'–'} · 출처: 국토교통부 실거래가(매매·전월세)${(D.redev||{}).status?((D.redev.status.ok)?`, 전국 도시정비사업 통합 데이터(${D.redev.status.at} 수집)`:` · 정비사업 미연결: ${D.redev.status.msg||''}`):''}`;
@@ -400,7 +456,7 @@ function drawTable(F){const rows=[];F.forEach(e=>e.ts.forEach((t,i)=>rows.push({
   <td class="${cl(t.sale_yoy)}">${pct(t.sale_yoy)}</td><td class="${cl(t.vs_peak)}">${pct(t.vs_peak)}</td><td class="l muted">${t.last_sale_date?t.last_sale_date+' '+eok(t.last_sale_price):'–'}</td>
   <td>${eok(t.jeonse_med)} <span class="muted">${t.jeonse_n?'('+t.jeonse_n+')':''}</span></td><td><b>${pct(t.jeonse_ratio,false)}</b></td>
   <td class="muted">${t.wolse_n?eok(t.wolse_deposit_med)+' / '+Math.round(t.wolse_monthly_med)+'만':'–'}</td><td>${eok(t.ask_med)}</td><td>${t.n_listings??'–'}</td>
-  <td>${l.hh?l.hh.toLocaleString():'?'}</td><td>${ageS(l)}</td><td>${farS(l)}</td><td class="muted">${l.walk??''}m</td><td class="l">${ancS(l)}</td><td class="l">${rdS(l)}</td><td>${l.dist}</td></tr>`}).join('')}
+  <td>${l.hh?l.hh.toLocaleString():'?'}</td><td>${ageS(l)}</td><td>${farS(l)}</td><td class="muted">${l.walk??''}m</td><td class="l">${ancS(l)}</td><td class="l">${selfB(l)}${stageBar(zonesOf([l]).filter(z=>z!==RZ[(l.rd||{}).self]),80)}</td><td>${l.dist}</td></tr>`}).join('')}
 sortable('#tbl',TS,drawTable);
 // ---------- 추천 + 동네
 const WDEF={liq:20,station:15,shuttle:15,school:5,commute:10,value:15,defense:10,jeonse:10,redev:0};
@@ -433,24 +489,40 @@ function drawDong(F){const top=[...F].filter(e=>e.rec).sort((a,b)=>b.recScore-a.
  const G={};F.forEach(e=>{const k=e.l.region+' '+e.l.umd;(G[k]=G[k]||[]).push(e)});
  const rows=Object.entries(G).map(([k,es])=>{const mains=es.map(e=>e.ts.find(t=>t.is_main)||e.ts[0]);const pps=es.map(e=>e.pp).filter(x=>x);const best=[...es].sort((a,b)=>b.recScore-a.recScore)[0];
   const tops=es.map(e=>e.recScore).filter(x=>x!=null).sort((a,b)=>b-a).slice(0,3);
-  return {dong:k,sc:tops.length?tops.reduce((a,b)=>a+b,0)/tops.length:null,n:es.length,pp:med(pps),lo:pps.length?Math.min(...pps):null,hi:pps.length?Math.max(...pps):null,ratio:med(mains.map(m=>m.jeonse_ratio)),yoy:med(mains.map(m=>m.sale_yoy)),ck:med(es.map(e=>e.l.near)),rdn:new Set(es.flatMap(e=>((e.l.rd||{}).near||[]).filter(n=>(RZ[n.i]||{}).prog>=0.45).map(n=>n.i))).size,best}});
+  return {dong:k,sc:tops.length?tops.reduce((a,b)=>a+b,0)/tops.length:null,n:es.length,pp:med(pps),lo:pps.length?Math.min(...pps):null,hi:pps.length?Math.max(...pps):null,ratio:med(mains.map(m=>m.jeonse_ratio)),yoy:med(mains.map(m=>m.sale_yoy)),sale:med(es.map(e=>(e.rt||e.ts.find(t=>t.is_main)||e.ts[0]).sale_med)),far:med(es.map(e=>e.l.far)),zs:zonesOf(es.map(e=>e.l)),...Object.fromEntries((D.anchors||[]).map((a,i)=>['a'+i,med(es.map(e=>e.l.ad?e.l.ad[i]:null))])),rsale:(best.rt||best.ts.find(t=>t.is_main)||best.ts[0]).sale_med,best}});rows.forEach(r=>r.rdn=r.zs.length);
  rows.sort(cmpBy(r=>DS.k==='rec'?r.best.recScore:r[DS.k],DS));
- $('#dtbl tbody').innerHTML=rows.map(r=>`<tr><td class="l"><a href="#" onclick="$('#q').value='${r.dong.split(' ').pop()}';render();return false">${r.dong}</a></td><td><b>${r.sc!=null?r.sc.toFixed(0):'–'}</b></td><td>${r.n}</td><td><b>${r.pp?Math.round(r.pp).toLocaleString()+'만':'–'}</b></td>
-  <td class="muted">${r.lo?Math.round(r.lo).toLocaleString()+' ~ '+Math.round(r.hi).toLocaleString():'–'}</td><td>${pct(r.ratio,false)}</td><td class="${cl(r.yoy)}">${pct(r.yoy)}</td><td>${r.ck!=null?r.ck.toFixed(1):'–'}</td><td>${r.rdn}</td>
-  <td class="l">${r.best.rec?'<span class="rec">추천</span> ':''}<a href="#" onclick="goTrend('${r.best.l.id}');return false">${r.best.l.name}</a> <span class="muted">${eok((r.best.ts.find(t=>t.is_main)||r.best.ts[0]).sale_med)}</span></td></tr>`).join('')}
+ $('#dtbl tbody').innerHTML=rows.map(r=>`<tr><td class="l"><a href="#" onclick="$('#q').value='${r.dong.split(' ').pop()}';render();return false">${r.dong}</a></td><td><b>${r.sc!=null?r.sc.toFixed(0):'–'}</b></td><td>${r.n}</td><td>${eok(r.sale)}</td><td><b>${r.pp?Math.round(r.pp).toLocaleString()+'만':'–'}</b></td>
+  <td class="muted">${r.lo?Math.round(r.lo).toLocaleString()+' ~ '+Math.round(r.hi).toLocaleString():'–'}</td><td>${pct(r.ratio,false)}</td><td class="${cl(r.yoy)}">${pct(r.yoy)}</td>${(D.anchors||[]).map((a,i)=>`<td>${r['a'+i]!=null?r['a'+i].toFixed(1):'–'}</td>`).join('')}<td>${r.far?Math.round(r.far)+'%':'–'}</td><td class="l">${stageBar(r.zs)}</td>
+  <td class="l">${r.best.rec?'<span class="rec">추천</span> ':''}<a href="#" onclick="goTrend('${r.best.l.id}');return false">${r.best.l.name}</a></td><td>${eok(r.rsale)}</td></tr>`).join('')}
+(()=>{const th=$('#dtbl th.anc-th');th.outerHTML=(D.anchors||[]).map((a,i)=>`<th data-k="a${i}" style="color:${a.color}">${a.name.replace('삼성전자 ','')} km</th>`).join('')})();
 sortable('#dtbl',DS,drawDong);
 // ---------- 추이
 const sel={};
 function card(e){const l=e.l,ts=e.ts,cur=sel[l.id]&&ts.find(t=>t.area_type===sel[l.id])?sel[l.id]:(ts.find(t=>t.is_main)||ts[0]).area_type;const t=ts.find(x=>x.area_type===cur);
- return `<div class="card" id="c-${l.id}"><h3>${l.name}</h3><div class="sub">${l.region} ${l.umd} ${l.jibun} · 준공 ${ageS(l)} · 용적률 ${farS(l)} · ${l.hh?l.hh.toLocaleString()+'세대':'세대수 ?'} · ${l.station??''} ${l.walk??''}m · ${l.shuttle??''}${l.names.includes('·')?' · 같은 지번: '+l.names:''}${l.rd&&(l.rd.self!=null||(l.rd.near||[]).length)?'<br>'+rdS(l):''}</div>
+ return `<div class="card" id="c-${l.id}" data-k="${l.id}|${cur}"><h3>${l.name}${e.recScore!=null?` <span style="color:#b54708;font-size:13px">${e.recScore.toFixed(0)}점</span>`:''}</h3><div class="sub">${l.region} ${l.umd} ${l.jibun} · 준공 ${ageS(l)} · ${l.hh?l.hh.toLocaleString()+'세대':'세대수 ?'} · ${l.station??''} ${l.walk??''}m · ${l.shuttle??''}${l.names.includes('·')?' · 같은 지번: '+l.names:''}<br>용적률 <b>${farS(l)}</b> · 정비구역 ${selfB(l)}${stageBar(zonesOf([l]),90)}</div>
  <div class="tbtn">${ts.map(x=>`<button class="${x.area_type===cur?'on':''}" onclick="sel['${l.id}']=${x.area_type};redrawCard('${l.id}')">${sz(x)}</button>`).join('')}</div>
  <div class="nums"><span>매매 중위 <b>${eok(t.sale_med)}</b></span><span class="${cl(t.sale_yoy)}">전년비 ${pct(t.sale_yoy)}</span><span class="${cl(t.vs_peak)}">고점비 ${pct(t.vs_peak)}</span>
- <span>전세 중위 <b>${eok(t.jeonse_med)}</b></span><span>전세가율 <b>${pct(t.jeonse_ratio,false)}</b></span><span class="muted">최근 매매 ${t.last_sale_date??'–'} ${t.last_sale_price?eok(t.last_sale_price):''}</span></div>
+ <span>전세 중위 <b>${eok(t.jeonse_med)}</b></span><span>전세가율 <b>${pct(t.jeonse_ratio,false)}</b></span><span class="muted">최근 매매 ${t.last_sale_date??'–'} ${t.last_sale_price?eok(t.last_sale_price):''}</span>
+ <span>하락기 낙폭 <b class="dd">${t.dd!=null?pct(t.dd):'–'}</b> <span class="muted">${t.dd!=null?`(고점 ${t.dd_pm} ${eok(t.dd_pv)} → 저점 ${t.dd_tm} ${eok(t.dd_tv)})`:''}</span></span></div>
  ${CH[l.id+'|'+cur]||'<div class="nochart">거래 없음</div>'}
- <div class="lg"><i style="background:var(--sale)"></i>매매(3개월 이동중위, 점=개별거래)<i style="background:var(--jeonse)"></i>전세<i style="background:#e4e7ec;height:8px"></i>2022.1~2023.6 하락기 · 단위 억</div></div>`}
+ <div class="lg"><i style="background:var(--sale)"></i>매매(3개월 이동중위, 점=개별거래)<i style="background:var(--jeonse)"></i>전세<i style="background:#e4e7ec;height:8px"></i>2022.1~2023.6 하락기 · 단위 억 · 낙폭 = 3개월 이동중위 기준 2021~22 고점 → 2023년 말까지 저점</div></div>`}
 let LAST=[];
 function redrawCard(id){const e=LAST.find(x=>x.l.id===id);if(e)$('#c-'+CSS.escape(id)).outerHTML=card(e)}
-function drawCards(F){$('#cards').innerHTML=F.map(card).join('')}
+function drawCards(F){const k=$('#cSort').value;const rp=e=>e.rt||e.ts.find(t=>t.is_main)||e.ts[0];
+ const G={rs:e=>e.recScore,sale:e=>rp(e).sale_med,sale_a:e=>rp(e).sale_med,pp:e=>ppOf(rp(e)),pp_a:e=>ppOf(rp(e)),ratio:e=>rp(e).jeonse_ratio,dd:e=>rp(e).dd,dd_a:e=>rp(e).dd,yoy:e=>rp(e).sale_yoy,far_a:e=>e.l.far,rd:e=>zonesOf([e.l]).length,name:e=>e.l.name}[k];
+ const asc=['sale_a','pp_a','dd_a','far_a','name'].includes(k);
+ $('#cards').innerHTML=[...F].sort(cmpBy(G,{asc})).map(card).join('')}
+$('#cSort').onchange=()=>drawCards(LAST);
+// 차트 마우스 오버: 그 달의 중위 매매·전세·전세가율·거래 수
+const TIP=document.createElement('div');TIP.className='tip';TIP.style.display='none';document.body.appendChild(TIP);
+document.addEventListener('mousemove',ev=>{const sv=ev.target.closest&&ev.target.closest('#cards svg.chart');const card=sv&&sv.closest('.card');
+ if(!sv||!card){TIP.style.display='none';document.querySelectorAll('#cards .hov').forEach(h=>h.style.display='none');return}
+ const M=CHM[card.dataset.k];if(!M){TIP.style.display='none';return}
+ const b=sv.getBoundingClientRect(),x=(ev.clientX-b.left)*M.w/b.width;const n=M.m.length;let i=Math.round((x-M.x0)/(M.x1-M.x0)*(n-1));i=Math.max(0,Math.min(n-1,i));
+ const hx=M.x0+(M.x1-M.x0)*i/(n-1);const h=sv.querySelector('.hov');h.setAttribute('x1',hx);h.setAttribute('x2',hx);h.style.display='';
+ const r=M.s[i]&&M.j[i]?M.j[i]/M.s[i]:(M.s3[i]&&M.j3[i]?M.j3[i]/M.s3[i]:null);
+ TIP.innerHTML=`<b>${M.m[i]}</b><br>매매 중위 <b>${eok(M.s[i])}</b> <span class="muted">(${M.sn[i]}건 · 3개월 ${eok(M.s3[i])})</span><br>전세 중위 <b>${eok(M.j[i])}</b> <span class="muted">(${M.jn[i]}건 · 3개월 ${eok(M.j3[i])})</span><br>전세가율 <b>${pct(r,false)}</b>${M.s[i]&&M.j[i]?'':' <span class="muted">(3개월 기준)</span>'}`;
+ TIP.style.display='';TIP.style.left=(ev.pageX+14)+'px';TIP.style.top=(ev.pageY+12)+'px'});
 function goTrend(id){tab('trend');setTimeout(()=>{const c=document.getElementById('c-'+id);if(c){c.scrollIntoView({behavior:'smooth',block:'center'});c.style.outline='2px solid var(--acc)';setTimeout(()=>c.style.outline='',1500)}},50)}
 // ---------- 신규
 const NS={k:'seen',asc:false};
@@ -471,7 +543,7 @@ $('#colorBy').onchange=e=>{colorBy=e.target.value;legend();drawMap(LAST)};
 $('#reset').onclick=()=>{$$('#filters input[type=number],#q').forEach(i=>i.value='');$('#reg').value='';$('#rdF').value='';$('#nInMin').value='';$$('#tChips input').forEach(i=>i.checked=true);render()};
 $('#ringName').innerHTML=(D.anchors||[]).map(a=>`<b style="color:${a.color}">${a.name} ${a.rings.join('/')}km</b>`).join(' · ');
 sortable('#ntbl',NS,drawNew);
-legend();wpanel();
+legend();wpanel();$('#rlg').innerHTML='정비구역 단계: '+RORD.map(k=>`<i style="background:${RCOL[k]}"></i>${k}`).join('')+` · 단지 반경 ${(D.redev||{}).nearKm}km 안 구역(본 단지 포함, 위치 못 찾은 구역 제외)`;
 const start=()=>{initMap();render();if(!ML)$('#map').innerHTML='<div class="nochart">지도 라이브러리를 불러오지 못했습니다 (인터넷 연결 필요)</div>'};
 if(D.kakaoKey&&window.kakao&&kakao.maps&&kakao.maps.load)kakao.maps.load(start);else start();
 </script></body></html>"""
