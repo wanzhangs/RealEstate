@@ -6,6 +6,8 @@ name: full-rescreen
 # 하루 호출 한도에 걸리면 받은 만큼 캐시에 저장하고 실패로 끝남 -> 다음 날 다시 실행하면 이어서 진행.
 
 on:
+  schedule:
+    - cron: "17 18 * * 6"   # 매주 일요일 03:17 KST: 재선정 (후보 이력은 지우지 않고 누적)
   workflow_dispatch:
   push:
     branches: [main]
@@ -28,6 +30,7 @@ jobs:
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
       KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
+      VWORLD_KEY: ${{ secrets.VWORLD_KEY }}
       PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v5
@@ -51,11 +54,18 @@ jobs:
       - name: 관심 단지 교체 + 원장
         id: watch
         run: |
-          python -m aptscreen watch init --replace
+          python -m aptscreen watch init        # 기존 관심 단지는 유지하고 새 후보만 추가 (append-only)
           python -m aptscreen watch seed
       - name: 건축물대장 (용적률)
         continue-on-error: true          # 실패해도 리포트·커밋은 진행 (용적률 칸만 비어 있음)
         run: python -m aptscreen watch bldg
+      - name: 재개발 업사이드 (빌라 실거래·공시지가)
+        continue-on-error: true          # 실패해도 나머지는 진행
+        if: ${{ !cancelled() && steps.watch.outcome == 'success' }}
+        run: python -m aptscreen redev-value
+      - name: 후보군 등급 + 이력 누적
+        if: ${{ !cancelled() && steps.watch.outcome == 'success' }}
+        run: python -m aptscreen tiers
       - name: 리포트
         if: ${{ !cancelled() && steps.watch.outcome == 'success' }}
         run: python -m aptscreen report

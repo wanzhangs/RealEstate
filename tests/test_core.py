@@ -125,7 +125,7 @@ def test_full_pipeline(cfg):
     assert fails["B단지-거래적음"] == "few_trades"
     assert fails["C단지"] == "no_elementary_school"
     assert fails["D단지-먼곳"] == "outside_radius_no_shuttle"
-    assert fails["F단지-역없음"] == "station_over_walk_limit"
+    assert fails["F단지-역없음"] == "station_and_bus_too_far"
     assert fails["G단지-신축"].startswith("built_after")
     a = ranked.iloc[0]
     assert a["school_tier"] == "inside" and a["region_rule"] == "radius"

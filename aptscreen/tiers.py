@@ -1,0 +1,145 @@
+"""후보군 등급(가중치 대신 이산 등급 + 맨해튼 거리).
+
+항목별 등급 0(최상)~3(최하): 초등학교 · 역(광역버스 보정) · 세대수 · 셔틀 · 회사(DSR) 거리 · 핵심지(시청·강남·판교) 거리.
+순위 = 등급 합(이상점 (0,…,0)에서의 맨해튼 거리). 동점은 하락기 회전율(liq_pct) 높은 순.
+1군: 모든 항목 <= tier1_max_grade / 2군: 3등급 없음 + 2등급 <= tier2_max_twos / 3군: 나머지 통과 단지.
+이력(candidates_history.csv)은 지우지 않고 누적: 처음·마지막 발견일, 등급 변화, 현재 충족 여부.
+"""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .util import haversine_m
+
+GRADES = ["g_school", "g_station", "g_hh", "g_shuttle", "g_dsr", "g_core"]
+LABEL = {"g_school": "초등학교", "g_station": "역·광역버스", "g_hh": "세대수", "g_shuttle": "셔틀",
+         "g_dsr": "회사 거리", "g_core": "핵심지 거리"}
+SHUTTLE = {1.0: 0, 0.7: 1, 0.3: 2}
+
+
+def _nan(v) -> bool:
+    return v is None or (isinstance(v, float) and math.isnan(v))
+
+
+def bins(v, edges) -> int:
+    if _nan(v):
+        return 3
+    for g, e in enumerate(edges):
+        if v <= e:
+            return g
+    return len(edges)
+
+
+def walk_grade(m, cfg) -> int:
+    return min(bins(m, cfg["tiers"]["station_m"]), 3)
+
+
+def station_grade(walk_m, bus_stop_m, cfg) -> int:
+    """역 도보 등급과 (광역버스 정류장 도보 등급 + 1) 중 좋은 쪽."""
+    g = walk_grade(walk_m, cfg)
+    if not _nan(bus_stop_m):
+        g = min(g, walk_grade(float(bus_stop_m) * cfg["tiers"]["bus_detour"], cfg) + 1)
+    return min(g, 3)
+
+
+def school_grade(m, roads, cfg) -> int:
+    near, far = cfg["tiers"]["school_m"]
+    if _nan(m):
+        return 3
+    if _nan(roads):                       # 도로 판정 없음 -> 거리만
+        return 0 if m <= cfg["school"]["inside_m"] else 1 if m <= near else 2 if m <= far else 3
+    if roads == 0:
+        return 0 if m <= near else 2 if m <= far else 3
+    if roads == 1 and m <= far:
+        return 1
+    return 2 if m <= far else 3
+
+
+def hh_grade(hh, cfg) -> int | None:
+    e = cfg["tiers"]["households"]
+    if _nan(hh) or hh < e[-1]:
+        return None
+    return 0 if hh >= e[0] else 1 if hh >= e[1] else 2
+
+
+def compute(cand: pd.DataFrame, cfg: dict, building: pd.DataFrame | None = None) -> pd.DataFrame:
+    from .pipeline import anchors_xy
+    from .tracker import lot_id
+    T = cfg["tiers"]
+    df = cand.copy()
+    df["lot_id"] = [lot_id(str(s), u, str(j)) for s, u, j in zip(df["sgg"], df["umd"], df["jibun"])]
+    hh = pd.to_numeric(df.get("households"), errors="coerce")
+    if building is not None and len(building):
+        hb = building.set_index("lot_id")["hh_bldg"]
+        hh = pd.to_numeric(df["lot_id"].map(hb), errors="coerce").fillna(hh)
+    df["hh"] = hh
+    anc = anchors_xy(cfg, None)
+    wp = cfg["workplace"]
+    work = [a for a in anc if abs(a["lat"] - float(wp["lat"])) < 1e-4 and abs(a["lon"] - float(wp["lon"])) < 1e-4]
+    core = [a for a in anc if a not in work]
+    for a in anc:
+        df["d_" + a["name"]] = [round(haversine_m(y, x, a["lat"], a["lon"]) / 1000, 1) for y, x in zip(df["y"], df["x"])]
+    dsr = df["d_" + work[0]["name"]] if work else df.get("dist_dsr_km")
+    df["core_km"] = df[["d_" + a["name"] for a in core]].min(axis=1) if core else np.nan
+    df["core_name"] = df[["d_" + a["name"] for a in core]].idxmin(axis=1).str[2:] if core else ""
+    df["g_school"] = [school_grade(m, r, cfg) for m, r in zip(df["school_m"], df.get("school_roads", pd.Series(np.nan, index=df.index)))]
+    df["g_station"] = [station_grade(w, b, cfg) for w, b in zip(df["walk_m"], df.get("bus_stop_m", pd.Series(np.nan, index=df.index)))]
+    df["g_hh"] = [hh_grade(h, cfg) for h in df["hh"]]
+    df["g_shuttle"] = [SHUTTLE.get(round(float(s), 1), 3) if not _nan(s) else 3 for s in df["sam_score"]]
+    df["g_dsr"] = [min(bins(d, T["dsr_km"]), 3) for d in dsr]
+    df["g_core"] = [min(bins(d, T["core_km"]), 3) for d in df["core_km"]]
+    ok = df["g_hh"].notna()
+    G = df.loc[ok, GRADES].astype(int)
+    df["l1"] = np.nan
+    df.loc[ok, "l1"] = G.sum(axis=1)
+    mx = G.max(axis=1)
+    twos = (G == 2).sum(axis=1)
+    df["tier"] = "제외(세대수)"
+    df.loc[ok, "tier"] = np.where(mx <= T["tier1_max_grade"], "1군",
+                                  np.where((mx <= 2) & (twos <= T["tier2_max_twos"]), "2군", "3군"))
+    df["weak"] = [", ".join(LABEL[g] for g in GRADES if not _nan(r[g]) and r[g] >= 2) for _, r in df.iterrows()]
+    df = df.sort_values(["tier", "l1", "liq_pct"], ascending=[True, True, False]).reset_index(drop=True)
+    df["tier_rank"] = df.groupby("tier").cumcount() + 1
+    return df
+
+
+TIER_COLS = ["tier", "tier_rank", "l1", *GRADES, "weak", "lot_id", "name", "sgg_name", "umd", "jibun", "build_year", "hh",
+             "school_name", "school_m", "school_roads", "school_road_names", "station_name", "walk_m", "walk_method",
+             "bus_stop", "bus_stop_m", "bus_routes", "bus_targets", "shuttle_region", "sam_score", "hyn_score",
+             "core_name", "core_km", "liq_pct", "max_drawdown_pct", "x", "y"]
+
+HIST_COLS = ["lot_id", "name", "sgg_name", "umd", "first_seen", "last_seen", "first_tier", "tier", "best_tier", "status", "tier_log"]
+ORDER = {"1군": 1, "2군": 2, "3군": 3}
+
+
+def update_history(path: Path, tiers: pd.DataFrame, day: str) -> pd.DataFrame:
+    """append-only: 행을 지우지 않는다. 이번에 등급이 붙은 단지는 last_seen·tier 갱신, 빠진 단지는 status=미충족."""
+    h = pd.read_csv(path, dtype=str, encoding="utf-8-sig").fillna("") if path.exists() else pd.DataFrame(columns=HIST_COLS)
+    h = h.set_index("lot_id", drop=False)
+    cur = tiers[tiers["tier"].isin(ORDER)]
+    seen = set()
+    for _, r in cur.iterrows():
+        lid, t = r["lot_id"], r["tier"]
+        seen.add(lid)
+        if lid in h.index:
+            row = h.loc[lid]
+            log = row["tier_log"]
+            if row["tier"] != t or row["status"] != "충족":
+                log = (log + " " if log else "") + f"{day}:{t}"
+            best = min([row["best_tier"], t], key=lambda x: ORDER.get(x, 9))
+            h.loc[lid, ["name", "last_seen", "tier", "best_tier", "status", "tier_log"]] = [r["name"], day, t, best, "충족", log]
+        else:
+            h.loc[lid] = {"lot_id": lid, "name": r["name"], "sgg_name": r.get("sgg_name", ""), "umd": r["umd"], "first_seen": day,
+                          "last_seen": day, "first_tier": t, "tier": t, "best_tier": t, "status": "충족", "tier_log": f"{day}:{t}"}
+    gone = [i for i in h.index if i not in seen and h.at[i, "status"] == "충족"]
+    for i in gone:
+        h.at[i, "status"] = "미충족"
+        h.at[i, "tier_log"] = (h.at[i, "tier_log"] + " " if h.at[i, "tier_log"] else "") + f"{day}:미충족"
+    h = h.reset_index(drop=True)[HIST_COLS]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    h.to_csv(path, index=False, encoding="utf-8-sig")
+    return h

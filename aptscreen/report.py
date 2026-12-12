@@ -209,6 +209,17 @@ def build(cfg: dict, out_path: str | Path = "docs/index.html", new_days: int = 7
     if not w.get("lat") and meta.get("workplace"):
         w.update({k: v for k, v in meta["workplace"].items() if v is not None})
     rcfg = cfg.get("report") or {}
+    sd = P.summary.with_name("screen")
+    tiers, hist = [], []
+    if (sd / "tiers.csv").exists():
+        tdf = pd.read_csv(sd / "tiers.csv", dtype={"lot_id": str, "jibun": str}, encoding="utf-8-sig")
+        tiers = [{k: _clean(v) for k, v in r.items()} for r in tdf.to_dict("records")]
+    if (sd / "candidates_history.csv").exists():
+        hdf = pd.read_csv(sd / "candidates_history.csv", dtype=str, encoding="utf-8-sig").fillna("")
+        hist = hdf.to_dict("records")
+    rvz = P.summary.with_name("redev_value") / "zones.csv"
+    rv = [{k: _clean(v) for k, v in r.items()} for r in pd.read_csv(rvz, encoding="utf-8-sig").to_dict("records")] \
+        if rvz.exists() and rvz.stat().st_size > 5 else []
     sp = P.summary.with_name("shuttle_points.csv")
     shuttle = pd.read_csv(sp, encoding="utf-8-sig").fillna("").to_dict("records") if sp.exists() else []
     stp = Path(out_path).with_name("status.json")
@@ -218,7 +229,8 @@ def build(cfg: dict, out_path: str | Path = "docs/index.html", new_days: int = 7
             "center": {"name": c.get("name", ""), "lat": c.get("lat"), "lon": c.get("lon")},
             "rings": rcfg.get("rings", [10, 20, 30, 40]), "shuttle": shuttle,
             "kakaoKey": os.environ.get("KAKAO_JS_KEY") or rcfg.get("kakao_js_key") or "",
-            "anchors": _anchors(cfg, meta, w), "redev": {"zones": zslim, "status": rst, "nearKm": rcfg0.get("near_km", 1.5)}, "lots": lots, "new": new[:500], "excluded": excluded, "minHH": min_hh}
+            "anchors": _anchors(cfg, meta, w), "redev": {"zones": zslim, "status": rst, "nearKm": rcfg0.get("near_km", 1.5)}, "lots": lots, "new": new[:500], "excluded": excluded, "minHH": min_hh,
+            "tiers": tiers, "hist": hist, "rv": rv, "tcfg": cfg.get("tiers") or {}}
     sdk = (f'<script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey={data["kakaoKey"]}&autoload=false"></script>'
            if data["kakaoKey"] else "")
     tmpl = TEMPLATE.replace("__KAKAO_SDK__", sdk).replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")) \
@@ -271,6 +283,8 @@ button.reset{border:0;background:none;color:var(--acc);cursor:pointer;font:inher
 .count{margin-left:auto;font-size:13px;color:var(--sub)}.count b{color:var(--ink);font-size:16px}
 nav{display:flex;gap:4px;padding:12px 28px 0}nav button{border:1px solid var(--line);border-bottom:0;background:#eef0f3;padding:8px 16px;border-radius:9px 9px 0 0;cursor:pointer;font:inherit;color:var(--sub)}
 nav button.on{background:var(--card);color:var(--ink);font-weight:600}
+.g{display:inline-block;min-width:18px;padding:0 4px;border-radius:4px;font-size:11px;font-weight:600;text-align:center;color:#fff}.g0{background:#16a34a}.g1{background:#65a30d}.g2{background:#d97706}.g3{background:#dc2626}.gx{background:#98a2b3}
+.tchip{border:1px solid var(--line);border-radius:14px;padding:4px 11px;background:#fff;cursor:pointer;font:inherit;font-size:12.5px}.tchip.on{border-color:var(--acc);background:#eef4ff;color:var(--acc);font-weight:600}
 main{padding:0 28px 40px}.tab{display:none;background:var(--card);border:1px solid var(--line);border-radius:0 12px 12px 12px;padding:14px 16px}.tab.on{display:block}
 #map{height:68vh;border-radius:10px}.mapbar{display:flex;gap:16px;align-items:center;margin-bottom:8px;font-size:12px;color:var(--sub);flex-wrap:wrap}
 .legend-grad{display:inline-block;width:160px;height:10px;border-radius:5px;vertical-align:middle;margin:0 6px}
@@ -329,9 +343,12 @@ nav{overflow-x:auto;white-space:nowrap}nav button{white-space:nowrap;flex:0 0 au
  <button class="reset" id="reset">필터 초기화</button>
  <div class="count"><b id="nLots">0</b> 단지 · <b id="nTypes">0</b> 평형</div>
 </div>
-<nav><button data-t="map" class="on">지도</button><button data-t="dong">동네·추천</button><button data-t="table">평형별 표</button><button data-t="trend">추이</button><button data-t="new">신규 거래</button></nav>
+<nav><button data-t="tiers" class="on">후보군</button><button data-t="map">지도</button><button data-t="dong">동네·추천</button><button data-t="table">평형별 표</button><button data-t="trend">추이</button><button data-t="new">신규 거래</button></nav>
 <main>
-<div class="tab on" id="t-map"><div class="mapbar">색상 <select id="colorBy"><option value="ratio">전세가율</option><option value="price">매매가</option><option value="pp">평당가</option><option value="yoy">전년비</option></select>
+<div class="tab on" id="t-tiers"><div class="mapbar" id="tierChips"></div>
+ <div class="muted" id="tierNote" style="font-size:12px;margin-bottom:8px"></div>
+ <div class="scroll"><table id="ttbl"><thead></thead><tbody></tbody></table></div></div>
+<div class="tab" id="t-map"><div class="mapbar">색상 <select id="colorBy"><option value="ratio">전세가율</option><option value="price">매매가</option><option value="pp">평당가</option><option value="yoy">전년비</option></select>
  <span id="lgd"></span><span>원 크기 = 세대수 · 노란 굵은 테두리 = 추천 · 점선 원 = 기준점 반경(<span id="ringName"></span>) · 보라 영역 = 셔틀 생활권 · ■ = 정비구역(색 = 단계)</span></div><div id="map"></div></div>
 <div class="tab" id="t-dong"><h3 style="margin:2px 0 8px;font-size:15px">추천 단지 <span class="muted" style="font-weight:400;font-size:12px">— 현재 필터 결과를 추천 점수(100점)로 정렬한 상위 10</span></h3>
  <div class="wpanel" id="wpanel"></div>
@@ -554,6 +571,30 @@ $('#colorBy').onchange=e=>{colorBy=e.target.value;legend();drawMap(LAST)};
 $('#reset').onclick=()=>{$$('#filters input[type=number],#q').forEach(i=>i.value='');$('#reg').value='';$('#rdF').value='';$('#nInMin').value='';$$('#tChips input').forEach(i=>i.checked=true);render()};
 $('#ringName').innerHTML=(D.anchors||[]).map(a=>`<b style="color:${a.color}">${a.name} ${a.rings.join('/')}km</b>`).join(' · ');
 sortable('#ntbl',NS,drawNew);
+const TIER_ORDER=['1군','2군','3군','재개발','제외(세대수)','이력'];let TSEL='1군';
+const GN=['g_school','g_station','g_hh','g_shuttle','g_dsr','g_core'],GL=['학교','역·버스','세대','셔틀','회사','핵심지'];
+function gb(v){return v==null?'<span class="g gx">-</span>':`<span class="g g${v}">${v}</span>`}
+function mainSale(id){const l=(D.lots||[]).find(x=>x.id===id);if(!l)return null;const t=(l.types||[]).find(t=>t.is_main)||(l.types||[])[0];return t?t.sale_med:null}
+function drawTiers(){const T=D.tiers||[];const H=D.hist||[];const cnt={};T.forEach(r=>cnt[r.tier]=(cnt[r.tier]||0)+1);
+ const rd=(D.lots||[]).filter(l=>l.rd&&l.rd.self!=null);cnt['재개발']=(D.rv||[]).length;cnt['이력']=H.length;
+ $('#tierChips').innerHTML=TIER_ORDER.map(k=>`<button class="tchip ${k===TSEL?'on':''}" data-k="${k}">${k} ${cnt[k]||0}</button>`).join('');
+ $$('#tierChips .tchip').forEach(b=>b.onclick=()=>{TSEL=b.dataset.k;drawTiers()});
+ const c=D.tcfg||{};const sm=(c.station_m||[800,1200,1600]);
+ $('#tierNote').innerHTML=`등급 0(최상)~3. 합계 = 맨해튼 거리(낮을수록 좋음). 1군: 모든 항목 ≤${c.tier1_max_grade??1} · 2군: 3등급 없음, 2등급 ≤${c.tier2_max_twos??2}개 · 역: 도보 ${sm.join('/')}m, 강남·시청 직행 광역버스 정류장은 도보 등급+1 · 학교: 큰길 안 건너고 ${(c.school_m||[300])[0]}m=0, 길 하나 건넘=1`;
+ const th=$('#ttbl thead'),tb=$('#ttbl tbody');
+ if(TSEL==='이력'){th.innerHTML='<tr><th class="l">단지</th><th class="l">지역</th><th class="l">현재</th><th class="l">상태</th><th class="l">최고</th><th class="l">처음 발견</th><th class="l">마지막 확인</th><th class="l">등급 변화</th></tr>';
+  tb.innerHTML=[...H].sort((a,b)=>(a.status>b.status?1:-1)||(a.tier>b.tier?1:-1)).map(h=>`<tr><td class="l">${h.name}</td><td class="l">${(h.sgg_name||'').replace('경기도 ','')} ${h.umd}</td><td class="l">${h.tier}</td><td class="l" style="color:${h.status==='충족'?'#16a34a':'#dc2626'}">${h.status}</td><td class="l">${h.best_tier}</td><td class="l">${h.first_seen}</td><td class="l">${h.last_seen}</td><td class="l muted">${h.tier_log}</td></tr>`).join('');return}
+ if(TSEL==='재개발'){const R=[...(D.rv||[])].sort((a,b)=>(b.ratio_med??-9)-(a.ratio_med??-9));const pc=v=>v==null?'-':(v*100).toFixed(0)+'%';
+  th.innerHTML='<tr><th class="l">구역</th><th class="l">구분</th><th class="l">단계</th><th>잔여(년)</th><th>빌라 거래</th><th>매수가 중위</th><th>대지지분</th><th>종전자산 추정</th><th>신축84 시세</th><th>분담금 추정</th><th>업사이드 비중<br><span class="muted">보수 / 기준 / 낙관</span></th><th>연환산</th><th>프린세스복식 프리미엄</th><th class="l">주의</th></tr>';
+  tb.innerHTML=R.map(z=>`<tr><td class="l"><b>${z.zone}</b><br><span class="muted">${z.sigungu||''}${z.near_km!=null?' · 관심단지 '+z.near_km+'km':''}</span></td><td class="l">${z.src}</td><td class="l">${z.stage||'?'}</td><td>${z.years??''}</td><td>${z.n||0}</td><td>${eok(z.price_med)}</td><td>${z.land_ar_med?z.land_ar_med.toFixed(0)+'㎡':''}</td><td>${eok(z.jongjeon_med)}</td><td>${eok(z.new84)}</td><td>${eok(z.burden_med)}</td><td>${pc(z.ratio_lo)} / <b>${pc(z.ratio_med)}</b> / ${pc(z.ratio_hi)}</td><td>${pc(z.annual_med)}</td><td>${eok(z.princess_med)}</td><td class="l muted">${z.cash_risk>0?'⚠ 기준일 이후 거래 '+z.cash_risk+'건(현금청산 위험) ':''}${z.base_date?'':'권리산정기준일 확인 필요'}</td></tr>`).join('')||'<tr><td class="l muted" colspan="14">아직 계산 전 (주간 재선정 실행 후 표시)</td></tr>';
+  $('#tierNote').innerHTML='종전자산 = 대지지분 × 개별공시지가 × k(1.3/1.5/1.8) + 건물 잔존가치 · 조합원가 = 인근 신축84 시세 × (0.85/0.80/0.75) · 업사이드 = 신축 시세 − (매수가 + 분담금 + 취득세 + 금리×잔여기간). 구역 경계 대신 중심 반경 300m 근사. 프린세스복식 = 매매가 − 공시가×1.85 (참고용)';return}
+ th.innerHTML='<tr><th>순위</th><th class="l">단지</th><th class="l">지역</th><th>합계</th>'+GL.map(g=>`<th>${g}</th>`).join('')+'<th>세대</th><th class="l">역 / 광역버스</th><th class="l">초등학교</th><th class="l">핵심지</th><th>매매 중위</th><th class="l">약점</th></tr>';
+ const rows=T.filter(r=>r.tier===TSEL);
+ tb.innerHTML=rows.map(r=>{const inL=(D.lots||[]).some(l=>l.id===r.lot_id);const bus=r.bus_stop?`<br><span class="muted">🚌 ${r.bus_stop} ${r.bus_stop_m}m · ${r.bus_routes}→${r.bus_targets}</span>`:'';
+  const sch=r.school_name?`${r.school_name} ${Math.round(r.school_m)}m${r.school_roads>0?` <span class="muted">(${r.school_road_names} 건넘)</span>`:''}`:'';
+  return `<tr ${inL?`onclick="goTrend('${r.lot_id}')" style="cursor:pointer"`:''}><td>${r.tier_rank}</td><td class="l"><b>${r.name}</b></td><td class="l">${(r.sgg_name||'').replace('경기도 ','')} ${r.umd}</td><td><b>${r.l1??''}</b></td>${GN.map(g=>`<td>${gb(r[g])}</td>`).join('')}
+  <td>${r.hh?Math.round(r.hh):''}</td><td class="l">${r.station_name||''} ${r.walk_m?Math.round(r.walk_m)+'m':''}${bus}</td><td class="l">${sch}</td><td class="l">${r.core_name||''} ${r.core_km??''}km</td><td>${eok(mainSale(r.lot_id))}</td><td class="l muted">${r.weak||''}</td></tr>`}).join('')||'<tr><td class="l muted" colspan="15">해당 단지 없음</td></tr>'}
+drawTiers();
 legend();wpanel();$('#rlg').innerHTML='정비구역 단계: '+RORD.map(k=>`<i style="background:${RCOL[k]}"></i>${k}`).join('')+` · 단지 반경 ${(D.redev||{}).nearKm}km 안 구역(본 단지 포함, 위치 못 찾은 구역 제외)`;
 const start=()=>{initMap();render();if(!ML)$('#map').innerHTML='<div class="nochart">지도 라이브러리를 불러오지 못했습니다 (인터넷 연결 필요)</div>'};
 if(D.kakaoKey&&window.kakao&&kakao.maps&&kakao.maps.load)kakao.maps.load(start);else start();

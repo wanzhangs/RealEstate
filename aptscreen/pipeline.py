@@ -426,15 +426,68 @@ def region_stage(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
 def school_stage(df: pd.DataFrame, kakao, cfg: dict, log=print) -> pd.DataFrame:
     S = cfg["school"]
     df["school_name"], df["school_m"], df["school_tier"] = None, np.nan, None
+    df["school_x"], df["school_y"] = np.nan, np.nan
     for i in df.index[df["fail"].isna()]:
         docs = kakao.category("SC4", df.at[i, "x"], df.at[i, "y"], S["adjacent_m"])
         el = [d for d in docs if d["place_name"].endswith("초등학교") or "초등학교" in (d.get("category_name") or "")]
         if el:
             d0 = min(el, key=lambda d: float(d["distance"]))
             m = float(d0["distance"])
-            df.loc[i, ["school_name", "school_m"]] = d0["place_name"], m
+            df.loc[i, ["school_name", "school_m", "school_x", "school_y"]] = d0["place_name"], m, float(d0["x"]), float(d0["y"])
             df.at[i, "school_tier"] = "inside" if m <= S["inside_m"] else "adjacent"
     _fail(df, df["school_tier"].notna(), "no_elementary_school")
+    return df
+
+
+def school_road_stage(df: pd.DataFrame, osm, log=print) -> pd.DataFrame:
+    """단지 -> 초등학교 사이 큰길(4차로급) 횡단 수. osm 없거나 실패하면 NaN (거리만으로 등급)."""
+    df["school_roads"], df["school_road_names"] = np.nan, None
+    if osm is None:
+        return df
+    idx = df.index[df["fail"].isna() & df["school_x"].notna()]
+    for n, i in enumerate(idx, 1):
+        r = osm.roads_between((df.at[i, "y"], df.at[i, "x"]), (df.at[i, "school_y"], df.at[i, "school_x"]))
+        if r is None:
+            log("  [알림] OSM 도로 조회 실패 -> 길 건넘 판정 없이 거리로만 등급")
+            break
+        df.at[i, "school_roads"], df.at[i, "school_road_names"] = len(r), ", ".join(r)
+        if n % 100 == 0:
+            log(f"  학교 길 건넘 판정 {n}/{len(idx)}")
+    return df
+
+
+def bus_stage(df: pd.DataFrame, gbus, cfg: dict, log=print) -> pd.DataFrame:
+    """역 도보 10분 밖 단지만: 강남역·시청역 직행 광역/M버스 정류장 탐색 (경기도 버스 API)."""
+    B = cfg.get("bus") or {}
+    for c in ("bus_stop", "bus_routes", "bus_targets"):
+        df[c] = None
+    df["bus_stop_m"] = np.nan
+    if gbus is None or not B.get("enabled", True):
+        return df
+    from .gbus import direct_bus
+    tg = [a for a in anchors_xy(cfg, None) if a["name"] in B.get("targets", ["강남역", "시청역"])]
+    need = df.index[df["fail"].isna() & ~(df["walk_m"] <= cfg["tiers"]["station_m"][0])]
+    log(f"  광역버스 확인 대상 {len(need)}곳")
+    for n, i in enumerate(need, 1):
+        try:
+            b = direct_bus(gbus, float(df.at[i, "y"]), float(df.at[i, "x"]), tg, B)
+        except QuotaExceeded:
+            log("  [알림] 경기도 버스 API 일일 한도 -> 남은 단지는 버스 보정 없이 진행 (내일 재실행 시 이어서)")
+            break
+        except RuntimeError as e:
+            log(f"  [알림] {e} -> 버스 보정 생략")
+            break
+        if b:
+            df.loc[i, ["bus_stop", "bus_stop_m", "bus_routes", "bus_targets"]] = b["stop"], b["stop_m"], b["routes"], b["targets"]
+        if n % 100 == 0:
+            log(f"  광역버스 {n}/{len(need)}")
+    return df
+
+
+def station_fail_stage(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    from .tiers import station_grade
+    g = [station_grade(w, b, cfg) for w, b in zip(df["walk_m"], df["bus_stop_m"])]
+    _fail(df, pd.Series([x < 3 for x in g], index=df.index), "station_and_bus_too_far")
     return df
 
 
@@ -443,7 +496,7 @@ def _estimate_walk(m_straight: float, factor: float) -> tuple[int, int]:
     return int(d), int(d / 1.25)  # 4.5km/h
 
 
-def station_stage(df: pd.DataFrame, kakao, cfg: dict, log=print) -> pd.DataFrame:
+def station_stage(df: pd.DataFrame, kakao, cfg: dict, log=print, fail: bool = True) -> pd.DataFrame:
     St = cfg["station"]
     for c in ("station_name", "walk_method"):
         df[c] = None
@@ -459,7 +512,7 @@ def station_stage(df: pd.DataFrame, kakao, cfg: dict, log=print) -> pd.DataFrame
             if stem not in seen:
                 seen.add(stem)
                 cands.append(d)
-            if len(cands) == 3:
+            if len(cands) == St.get("max_candidates", 3):
                 break
         best = None
         for d in cands:
@@ -476,7 +529,8 @@ def station_stage(df: pd.DataFrame, kakao, cfg: dict, log=print) -> pd.DataFrame
                 best = (res[0], res[1], d["place_name"], method)
         if best:
             df.loc[i, ["walk_m", "walk_s", "station_name", "walk_method"]] = best
-    _fail(df, df["walk_m"] <= St["max_walk_m"], "station_over_walk_limit")
+    if fail:
+        _fail(df, df["walk_m"] <= St["max_walk_m"], "station_over_walk_limit")
     return df
 
 
@@ -525,7 +579,7 @@ def dedupe_same_lot(df: pd.DataFrame) -> pd.DataFrame:
 
 # ================================================================ 실행
 def run_screen(cfg: dict, trades: pd.DataFrame, kakao, shuttle: pd.DataFrame, sigungu: pd.DataFrame,
-               wp, complexes: pd.DataFrame | None = None, log=print, center=None):
+               wp, complexes: pd.DataFrame | None = None, log=print, center=None, gbus=None, osm=None):
     """returns (master, ranked, funnel). master = 전 단지 + 탈락 사유, ranked = 통과 단지 점수순."""
     sgg_names = dict(zip(sigungu["code"], sigungu["name"]))
     cx = complexes if complexes is not None else build_complexes(trades, cfg)
@@ -543,9 +597,13 @@ def run_screen(cfg: dict, trades: pd.DataFrame, kakao, shuttle: pd.DataFrame, si
     step(("② 기준점(" + "·".join(a["name"] for a in center) + ") 반경 이내 또는 셔틀 완화" if isinstance(center, list)
           else f"② 중심 반경 {cfg['region']['radius_km']}km 이내 또는 셔틀 완화") + (" + 삼성 셔틀 필수" if cfg["shuttle"]["required"] else ""))
     school_stage(cx, kakao, cfg, log)
-    step("③ 단지 내/인접 초등학교")
-    station_stage(cx, kakao, cfg, log)
-    step("④ 역 도보 10분(800m) 이내")
+    step(f"③ 초등학교 {cfg['school']['adjacent_m']}m 이내")
+    school_road_stage(cx, osm, log)
+    station_stage(cx, kakao, cfg, log, fail=False)
+    bus_stage(cx, gbus, cfg, log)
+    station_fail_stage(cx, cfg)
+    sm = cfg["tiers"]["station_m"]
+    step(f"④ 역 도보 {sm[-1]}m 이내 또는 강남·시청 직행 광역버스 정류장")
 
     score_stage(cx, cfg)
     ok = cx[cx["fail"].isna()].copy()

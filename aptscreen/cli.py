@@ -64,6 +64,17 @@ class Ctx:
             return None
         return Reb(need("DATA_GO_KR_KEY"), self.kv, self.cfg["quota"].get("reb_daily", 9000))
 
+    def gbus(self):
+        """경기도 버스 API (광역버스 보정). 키가 없거나 꺼져 있으면 None."""
+        if not (self.cfg.get("bus") or {}).get("enabled", True) or not os.environ.get("DATA_GO_KR_KEY"):
+            return None
+        from .gbus import GBus
+        return GBus(need("DATA_GO_KR_KEY"), self.kv, self.cfg["quota"].get("gbus_daily", 9000))
+
+    def osm(self):
+        from .osmroad import Overpass
+        return Overpass(self.kv)
+
     def kapt(self) -> Kapt | None:
         if not self.cfg["kapt"]["enabled"]:
             return None
@@ -120,7 +131,8 @@ def cmd_screen(ctx: Ctx, a):
     try:
         cx = P.attach_households(cx, cfg, ctx.kapt(), cfg["paths"]["data"], reb=ctx.reb(),
                                  sgg_names=dict(zip(sg["code"], sg["name"])))
-        master, ranked, funnel = P.run_screen(cfg, trades, kakao, shuttle, sg, wp, complexes=cx, center=ctx.center)
+        master, ranked, funnel = P.run_screen(cfg, trades, kakao, shuttle, sg, wp, complexes=cx, center=ctx.center,
+                                               gbus=ctx.gbus(), osm=ctx.osm())
         P.shuttle_points(cfg, kakao, sg)
         import json as _json
         Path(cfg["paths"]["data"], "meta.json").write_text(_json.dumps({
@@ -157,6 +169,37 @@ def cmd_watch(ctx: Ctx, a):
             sys.exit(f"[중단] {e}")
         ns, nr = sum(v[0] for v in res.values()), sum(v[1] for v in res.values())
         print(f"{a.action}: 새 매매 {ns}건, 새 전월세 {nr}건")
+
+
+def tiers_refresh(ctx: Ctx) -> dict:
+    """후보군 등급 계산 -> data/screen/tiers.csv, 이력은 candidates_history.csv 에 누적(삭제 없음)."""
+    from . import tiers as TI
+    cfg = ctx.cfg
+    d = Path(cfg["paths"]["data"]) / "screen"
+    src = next((p for p in (Path(cfg["paths"]["output"]) / "candidates.csv", d / "candidates.csv") if p.exists()), None)
+    if src is None:
+        return {"msg": "candidates.csv 없음"}
+    cand = pd.read_csv(src, dtype={"sgg": str, "jibun": str}, encoding="utf-8-sig")
+    fb = Path(cfg["paths"]["data"]) / "building.csv"
+    bd = pd.read_csv(fb, dtype={"lot_id": str}, encoding="utf-8-sig") if fb.exists() else None
+    t = TI.compute(cand, cfg, bd)
+    d.mkdir(parents=True, exist_ok=True)
+    t[[c for c in TI.TIER_COLS if c in t.columns]].to_csv(d / "tiers.csv", index=False, encoding="utf-8-sig")
+    h = TI.update_history(d / "candidates_history.csv", t, TR.today())
+    cnt = t["tier"].value_counts().to_dict()
+    print("후보군:", ", ".join(f"{k} {v}" for k, v in sorted(cnt.items())), f"| 누적 이력 {len(h)}곳")
+    return {k: int(v) for k, v in cnt.items()} | {"history": len(h)}
+
+
+def cmd_redev_value(ctx: Ctx, a):
+    from . import redev_value as RV
+    st = RV.run(ctx.cfg, ctx.kv, ctx.kakao(), Path(ctx.cfg["paths"]["data"]), Path(ctx.cfg["paths"]["cache"]),
+                TR.read_watchlist(ctx.cfg))
+    print("재개발 업사이드:", st)
+
+
+def cmd_tiers(ctx: Ctx, a):
+    tiers_refresh(ctx)
 
 
 def cmd_report(ctx: Ctx, a):
@@ -216,13 +259,18 @@ def cmd_daily(ctx: Ctx, a):
     TR.compute_summary(ctx.cfg)
     bst = bldg_topup(ctx)
     rst = redev_refresh(ctx)
+    try:
+        tst = tiers_refresh(ctx)
+    except Exception as e:  # noqa: BLE001  등급 계산 문제로 매일 리포트가 멈추지 않게
+        tst = {"msg": f"후보군 계산 오류: {e}"}
+        print(tst["msg"])
     # 실행 기록: 매 실행마다 커밋이 남아 정상 동작 여부를 저장소에서 바로 확인할 수 있음
     import datetime as _dt
     import json as _json
     from .util import KST
     st = {"run_at": _dt.datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "new_sale": ns, "new_rent": nr,
           "lots": len(TR.read_watchlist(ctx.cfg)), "runner": os.environ.get("GITHUB_ACTIONS") and "github" or "local",
-          "redev": {k: rst.get(k) for k in ("ok", "msg", "n", "located", "at")}, "bldg": bst}
+          "redev": {k: rst.get(k) for k in ("ok", "msg", "n", "located", "at")}, "bldg": bst, "tiers": tst}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).with_name("status.json").write_text(_json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"리포트: {RP.build(ctx.cfg, a.out)}")
@@ -362,6 +410,8 @@ def main(argv=None):
     w.add_argument("--months", type=int, default=3, help="update: 최근 몇 개월")
     w.add_argument("--no-rent", action="store_true", help="전월세 API 활용신청 전이면 매매만")
     w.add_argument("--replace", action="store_true", help="init: 관심 단지 목록을 새 후보로 교체")
+    sub.add_parser("tiers", help="후보군 등급 계산 + 이력 누적")
+    sub.add_parser("redev-value", help="재개발 구역 업사이드 추정 (빌라 실거래·공시지가)")
     r = sub.add_parser("report", help="지표 계산 + docs/index.html")
     r.add_argument("--out", default="docs/index.html")
     dly = sub.add_parser("daily", help="Actions 매일 실행: update + report")
@@ -369,4 +419,4 @@ def main(argv=None):
     a = ap.parse_args(argv)
     ctx = Ctx(load_config(a.config))
     {"doctor": cmd_doctor, "regions": cmd_regions, "sync": cmd_sync, "screen": cmd_screen,
-     "watch": cmd_watch, "report": cmd_report, "daily": cmd_daily}[a.cmd](ctx, a)
+     "watch": cmd_watch, "report": cmd_report, "daily": cmd_daily, "tiers": cmd_tiers, "redev-value": cmd_redev_value}[a.cmd](ctx, a)

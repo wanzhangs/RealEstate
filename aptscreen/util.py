@@ -145,11 +145,24 @@ DEFAULTS = {
     "shuttle": {"max_m": 800, "samsung_dest_keywords": ["화성", "DSR"], "required": False},
     "weights": {"liquidity": 0.35, "station": 0.20, "school": 0.10, "shuttle": 0.20, "commute": 0.15},
     "top_n": 10,
+    "tiers": {
+        "station_m": [800, 1200, 1600],      # 도보 10분/15분/20분 -> 등급 0/1/2, 그 밖 3
+        "school_m": [300, 600],              # 큰길 안 건너고 300m 이내 = 0(단지 품음), 600m 이내 = 2, 길 하나 건넘(600m 이내) = 1
+        "households": [800, 700, 500],       # 800+ 0 / 700+ 1 / 500+ 2 / 미만·미확인 = 제외
+        "dsr_km": [10, 20, 30],              # 회사(DSR) 직선거리 -> 0/1/2, 그 밖 3
+        "core_km": [10, 20, 30],             # 시청·강남·판교 중 가장 가까운 곳 -> 0/1/2, 그 밖 3
+        "bus_detour": 1.3,                   # 정류장 직선거리 x 이 값 = 도보 추정
+        "tier1_max_grade": 1,                # 1군: 모든 항목 등급 <= 1
+        "tier2_max_twos": 2,                 # 2군: 3등급 없음 + 2등급 항목 수 <= 2
+    },
+    "bus": {"enabled": True, "targets": ["강남역", "시청역"], "route_types": [11, 14, 16, 21],
+            "max_stop_m": 500, "max_stops": 6, "target_m": 700},
     "quota": {
         "molit_daily": 9000,
         "kakao_daily": 90000,
         "kakao_walk_daily": 950,
         "kapt_daily": 90000,
+        "gbus_daily": 9000,
     },
     "kapt": {
         "enabled": True,

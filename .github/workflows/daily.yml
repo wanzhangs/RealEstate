@@ -39,6 +39,7 @@ jobs:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
           KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}   # 정비구역 위치 찾기
+          VWORLD_KEY: ${{ secrets.VWORLD_KEY }}           # 공시가격·공시지가 (재개발 업사이드)
           PYTHONUNBUFFERED: "1"
         run: |
           set -o pipefail
