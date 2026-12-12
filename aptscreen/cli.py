@@ -171,6 +171,41 @@ def cmd_watch(ctx: Ctx, a):
         print(f"{a.action}: 새 매매 {ns}건, 새 전월세 {nr}건")
 
 
+def _fill_school_roads(cand: pd.DataFrame, d: Path, cfg: dict) -> pd.DataFrame:
+    """단지->초등학교 큰길 횡단 판정을 data/screen/school_roads.csv 에 누적 (실행마다 최대 osm_per_run 곳씩)."""
+    import json as _json
+    from .osmroad import Overpass
+    from .tracker import lot_id
+    f = d / "school_roads.csv"
+    have = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("") if f.exists() else pd.DataFrame(columns=["key", "roads", "names"])
+    cand["_key"] = [f"{lot_id(str(s), u, str(j))}|{sn}" for s, u, j, sn in zip(cand["sgg"], cand["umd"], cand["jibun"], cand["school_name"])]
+    pre = cand[pd.to_numeric(cand.get("school_roads"), errors="coerce").notna() & ~cand["_key"].isin(set(have["key"]))]
+    if len(pre):   # 선정 단계에서 이미 판정한 것도 파일에 보관
+        have = pd.concat([have, pd.DataFrame({"key": pre["_key"], "roads": pre["school_roads"].astype(int).astype(str),
+                                              "names": pre["school_road_names"].fillna("")})], ignore_index=True)
+    known = set(have["key"])
+    todo = cand[cand["school_x"].notna() & ~cand["_key"].isin(known)].head(int(cfg["tiers"].get("osm_per_run", 400)))
+    osm, new = Overpass(pause=float(cfg["tiers"].get("osm_pause", 1.0))), []
+    for _, r in todo.iterrows():
+        if not osm.ok:
+            break
+        x = osm.roads_between((r["y"], r["x"]), (r["school_y"], r["school_x"]))
+        if x is not None:
+            new.append({"key": r["_key"], "roads": len(x), "names": ", ".join(x)})
+    if new:
+        have = pd.concat([have, pd.DataFrame(new)], ignore_index=True)
+    if new or len(pre):
+        have.drop_duplicates("key", keep="last").to_csv(f, index=False, encoding="utf-8-sig")
+    m = have.set_index("key")
+    cand["school_roads"] = pd.to_numeric(cand["_key"].map(m["roads"]), errors="coerce")
+    cand["school_road_names"] = cand["_key"].map(m["names"])
+    (d / "diag_osm.json").write_text(_json.dumps({"date": TR.today(), "todo": len(todo), "done": len(new), "calls": osm.calls,
+                                                  "known": int(cand["school_roads"].notna().sum()), "total": len(cand),
+                                                  "stopped": not osm.ok, "last_error": osm.err}, ensure_ascii=False), encoding="utf-8")
+    print(f"학교 길 건넘 판정: 이번 {len(new)}곳 추가, 누적 {int(cand['school_roads'].notna().sum())}/{len(cand)}" + (f" (중단: {osm.err})" if not osm.ok else ""))
+    return cand.drop(columns="_key")
+
+
 def tiers_refresh(ctx: Ctx) -> dict:
     """후보군 등급 계산 -> data/screen/tiers.csv, 이력은 candidates_history.csv 에 누적(삭제 없음)."""
     from . import tiers as TI
@@ -180,6 +215,7 @@ def tiers_refresh(ctx: Ctx) -> dict:
     if src is None:
         return {"msg": "candidates.csv 없음"}
     cand = pd.read_csv(src, dtype={"sgg": str, "jibun": str}, encoding="utf-8-sig")
+    cand = _fill_school_roads(cand, d, cfg)
     fb = Path(cfg["paths"]["data"]) / "building.csv"
     bd = pd.read_csv(fb, dtype={"lot_id": str}, encoding="utf-8-sig") if fb.exists() else None
     t = TI.compute(cand, cfg, bd)
@@ -193,9 +229,18 @@ def tiers_refresh(ctx: Ctx) -> dict:
 
 def cmd_redev_value(ctx: Ctx, a):
     from . import redev_value as RV
-    st = RV.run(ctx.cfg, ctx.kv, ctx.kakao(), Path(ctx.cfg["paths"]["data"]), Path(ctx.cfg["paths"]["cache"]),
-                TR.read_watchlist(ctx.cfg))
-    print("재개발 업사이드:", st)
+    import json as _json
+    import traceback
+    out = Path(ctx.cfg["paths"]["data"]) / "redev_value"
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        st = RV.run(ctx.cfg, ctx.kv, ctx.kakao(), Path(ctx.cfg["paths"]["data"]), Path(ctx.cfg["paths"]["cache"]),
+                    TR.read_watchlist(ctx.cfg))
+    except Exception as e:  # noqa: BLE001  원인을 파일로 남겨 로그 없이도 확인 가능하게
+        st = {"ok": False, "msg": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}
+    st["date"] = TR.today()
+    (out / "status.json").write_text(_json.dumps(st, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    print("재개발 업사이드:", {k: v for k, v in st.items() if k != "trace"})
 
 
 def cmd_tiers(ctx: Ctx, a):

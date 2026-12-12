@@ -446,10 +446,12 @@ def school_road_stage(df: pd.DataFrame, osm, log=print) -> pd.DataFrame:
         return df
     idx = df.index[df["fail"].isna() & df["school_x"].notna()]
     for n, i in enumerate(idx, 1):
+        if not osm.ok:
+            log(f"  [알림] OSM 도로 조회 연속 실패({osm.err}) -> 남은 단지는 후보군 단계에서 이어서 판정")
+            break
         r = osm.roads_between((df.at[i, "y"], df.at[i, "x"]), (df.at[i, "school_y"], df.at[i, "school_x"]))
         if r is None:
-            log("  [알림] OSM 도로 조회 실패 -> 길 건넘 판정 없이 거리로만 등급")
-            break
+            continue
         df.at[i, "school_roads"], df.at[i, "school_road_names"] = len(r), ", ".join(r)
         if n % 100 == 0:
             log(f"  학교 길 건넘 판정 {n}/{len(idx)}")

@@ -10,7 +10,8 @@ import requests
 
 from .util import KV
 
-URL = "https://overpass-api.de/api/interpreter"
+URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
 MAJOR = "trunk|primary|secondary|tertiary"
 
 
@@ -35,35 +36,44 @@ def crossings(a: tuple[float, float], b: tuple[float, float], ways: list[dict]) 
 
 
 class Overpass:
-    def __init__(self, kv: KV, session: requests.Session | None = None, pause: float = 1.0):
-        self.kv, self.s, self.pause = kv, session or requests.Session(), pause
-        self.ok = True
+    """여러 미러를 돌아가며 질의. 연속 실패가 max_fail 이면 이번 실행에선 중단. KV 는 선택(없으면 캐시 안 함)."""
+
+    def __init__(self, kv: KV | None = None, session: requests.Session | None = None, pause: float = 1.0, max_fail: int = 12):
+        self.kv, self.s, self.pause, self.max_fail = kv, session or requests.Session(), pause, max_fail
+        self.fails, self.ok, self.err, self.calls = 0, True, "", 0
+        self.i = 0
 
     def major_ways(self, a, b, margin=0.0005) -> list[dict] | None:
         s, n = min(a[0], b[0]) - margin, max(a[0], b[0]) + margin
         w, e = min(a[1], b[1]) - margin, max(a[1], b[1]) + margin
         bbox = f"{s:.5f},{w:.5f},{n:.5f},{e:.5f}"
         ck = "osm:" + bbox
-        if self.kv.has(ck):
+        if self.kv is not None and self.kv.has(ck):
             return self.kv.get(ck)
         if not self.ok:
             return None
         q = f'[out:json][timeout:25];way["highway"~"^({MAJOR})$"]({bbox});out tags geom;'
-        for i in range(3):
+        for _ in range(len(URLS)):
+            url = URLS[self.i % len(URLS)]
             try:
-                r = self.s.post(URL, data={"data": q}, timeout=40, headers={"User-Agent": "aptscreen/1.0"})
-                if r.status_code in (429, 504):
-                    time.sleep(5 * (i + 1))
-                    continue
+                self.calls += 1
+                r = self.s.post(url, data={"data": q}, timeout=40,
+                                headers={"User-Agent": "aptscreen/1.0 (github.com/wanzhangs/realestate)"})
                 r.raise_for_status()
                 els = [{"id": x.get("id"), "tags": {"name": (x.get("tags") or {}).get("name", "")},
                         "geometry": x.get("geometry") or []} for x in r.json().get("elements", [])]
-                self.kv.set(ck, els)
+                if self.kv is not None:
+                    self.kv.set(ck, els)
+                self.fails = 0
                 time.sleep(self.pause)
                 return els
-            except requests.RequestException:
-                time.sleep(3)
-        self.ok = False   # 연속 실패 -> 이번 실행에선 더 묻지 않음 (도로 판정 없이 거리만으로 등급)
+            except (requests.RequestException, ValueError) as ex:
+                self.err = f"{url.split('/')[2]}: {str(ex)[:150]}"
+                self.i += 1          # 다음 미러
+                time.sleep(2)
+        self.fails += 1
+        if self.fails >= self.max_fail:
+            self.ok = False
         return None
 
     def roads_between(self, a, b) -> list[str] | None:

@@ -153,6 +153,16 @@ class VWorld:
         self.kv.set(ck, out)
         return out
 
+    errors: list = []
+
+    def safe(self, fn, *a):
+        try:
+            return fn(*a)
+        except (requests.RequestException, RuntimeError, ValueError) as e:
+            if len(self.errors) < 5:
+                self.errors.append(f"{fn.__name__}: {str(e)[:200]}")
+            return np.nan
+
     def land_price(self, pnu_: str, year: int) -> float:
         """원/㎡. 해당 연도가 없으면 전년도."""
         for y in (year, year - 1):
@@ -267,6 +277,7 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
     recent = set(yms[-3:])
     rows, zrows = [], []
     apt_memo: dict = {}
+    errs: list = []
     names = dict(zip(sigungu["code"], sigungu["name"]))
     try:
         for _, z in zones.iterrows():
@@ -288,9 +299,16 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
             newp, nn = new_build_price(apt, sggs, C, year)
             yrs = YEARS.get(str(z.get("group")), 7.0)
             tr = []
-            for s in sggs:
-                for ym in yms:
-                    tr.extend(rh.month(s, ym, ym in recent))
+            try:
+                for s in sggs:
+                    for ym in yms:
+                        tr.extend(rh.month(s, ym, ym in recent))
+            except (requests.RequestException, RuntimeError) as e:
+                errs.append(f"{z['zone']}: 연립다세대 실거래 {str(e)[:200]}")
+                if len(errs) >= 3 and len({x.split(': ', 1)[1] for x in errs[-3:]}) == 1:
+                    log(f"  [중단] 같은 오류 반복: {e}")
+                    break
+                continue
             near = []
             for t in tr:
                 if t["cancelled"] or t["direct"] or not t["price"] or not t["land_ar"]:
@@ -301,8 +319,8 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
                 if not g or haversine_m(z["lat"], z["lon"], g["y"], g["x"]) > C["zone_radius_m"]:
                     continue
                 pn = pnu(g.get("b_code") or (t["sgg"] + t["umd_cd"]), t["jibun"])
-                lw = vw.land_price(pn, year) if pn else np.nan
-                ap = vw.apt_price_per_m2(pn, year) if pn else np.nan
+                lw = vw.safe(vw.land_price, pn, year) if pn else np.nan
+                ap = vw.safe(vw.apt_price_per_m2, pn, year) if pn else np.nan
                 princess = t["price"] - ap * t["area"] * C["princess_mult"]["apt"] / 1e4 if ap == ap else np.nan
                 rec = {"zone": z["zone"], "src": z["src"], "date": t["date"], "umd": t["umd"], "jibun": t["jibun"], "name": t["name"],
                        "price": t["price"], "area": t["area"], "land_ar": t["land_ar"], "build_year": t["build_year"],
@@ -338,4 +356,5 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
     out.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows).to_csv(out / "trades.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(zrows).to_csv(out / "zones.csv", index=False, encoding="utf-8-sig")
-    return {"ok": True, "zones": len(zrows), "trades": len(rows)}
+    return {"ok": bool(zrows), "zones": len(zrows), "trades": len(rows), "with_upside": int(sum(1 for z in zrows if z["ratio_med"] == z["ratio_med"])),
+            "errors": errs[:5], "vworld_errors": vw.errors, "vworld_calls": None}
