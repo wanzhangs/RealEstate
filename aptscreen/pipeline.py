@@ -464,21 +464,33 @@ def bus_stage(df: pd.DataFrame, gbus, cfg: dict, log=print) -> pd.DataFrame:
     for c in ("bus_stop", "bus_routes", "bus_targets"):
         df[c] = None
     df["bus_stop_m"] = np.nan
+    df["bus_checked"] = gbus is None or not B.get("enabled", True)   # 확인 못 한 단지는 역 거리로 탈락시키지 않음
     if gbus is None or not B.get("enabled", True):
         return df
+    import requests as _rq
     from .gbus import direct_bus
     tg = [a for a in anchors_xy(cfg, None) if a["name"] in B.get("targets", ["강남역", "시청역"])]
     need = df.index[df["fail"].isna() & ~(df["walk_m"] <= cfg["tiers"]["station_m"][0])]
     log(f"  광역버스 확인 대상 {len(need)}곳")
+    df.loc[df.index.difference(need), "bus_checked"] = True
+    errs = 0
     for n, i in enumerate(need, 1):
         try:
             b = direct_bus(gbus, float(df.at[i, "y"]), float(df.at[i, "x"]), tg, B)
+            errs = 0
+        except _rq.RequestException as e:
+            errs += 1
+            if errs >= 10:
+                log(f"  [알림] 경기도 버스 API 응답 지연 반복({str(e)[:80]}) -> 남은 단지는 후보군 단계에서 이어서 확인")
+                break
+            continue
         except QuotaExceeded:
             log("  [알림] 경기도 버스 API 일일 한도 -> 남은 단지는 버스 보정 없이 진행 (내일 재실행 시 이어서)")
             break
         except RuntimeError as e:
             log(f"  [알림] {e} -> 버스 보정 생략")
             break
+        df.at[i, "bus_checked"] = True
         if b:
             df.loc[i, ["bus_stop", "bus_stop_m", "bus_routes", "bus_targets"]] = b["stop"], b["stop_m"], b["routes"], b["targets"]
         if n % 100 == 0:
@@ -489,7 +501,8 @@ def bus_stage(df: pd.DataFrame, gbus, cfg: dict, log=print) -> pd.DataFrame:
 def station_fail_stage(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     from .tiers import station_grade
     g = [station_grade(w, b, cfg) for w, b in zip(df["walk_m"], df["bus_stop_m"])]
-    _fail(df, pd.Series([x < 3 for x in g], index=df.index), "station_and_bus_too_far")
+    chk = df["bus_checked"] if "bus_checked" in df else pd.Series(True, index=df.index)
+    _fail(df, pd.Series([x < 3 or not c for x, c in zip(g, chk)], index=df.index), "station_and_bus_too_far")
     return df
 
 

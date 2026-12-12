@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import time
 from urllib.parse import unquote
 
 import requests
@@ -34,8 +35,16 @@ class GBus:
         ck = "gbus:" + path + "?" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
         if self.kv.has(ck):
             return self.kv.get(ck)
-        self.kv.hit("gbus", self.limit)
-        r = self.s.get(f"{BASE}/{path}", params={"serviceKey": self.key, "format": "json", **params}, timeout=20)
+        r = None
+        for i in range(3):          # 일시적 지연·끊김은 재시도
+            self.kv.hit("gbus", self.limit)
+            try:
+                r = self.s.get(f"{BASE}/{path}", params={"serviceKey": self.key, "format": "json", **params}, timeout=20)
+                break
+            except requests.RequestException:
+                if i == 2:
+                    raise
+                time.sleep(3 * (i + 1))
         if r.status_code == 429:
             raise QuotaExceeded("gbus")
         txt = r.text

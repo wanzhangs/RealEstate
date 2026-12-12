@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from . import pipeline as P
@@ -206,6 +207,60 @@ def _fill_school_roads(cand: pd.DataFrame, d: Path, cfg: dict, kv=None) -> pd.Da
     return cand.drop(columns="_key")
 
 
+def _fill_bus(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
+    """광역버스 판정을 data/screen/bus_stops.csv 에 누적. 선정 때 못 한 단지를 매 실행 이어서 확인 (일일 한도까지)."""
+    import json as _json
+    import requests as _rq
+    from .gbus import direct_bus
+    from .pipeline import anchors_xy
+    from .tracker import lot_id
+    cfg = ctx.cfg
+    f = d / "bus_stops.csv"
+    cols = ["lot_id", "checked", "bus_stop", "bus_stop_m", "bus_routes", "bus_targets"]
+    have = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("") if f.exists() else pd.DataFrame(columns=cols)
+    cand["lot_id_"] = [lot_id(str(s), u, str(j)) for s, u, j in zip(cand["sgg"], cand["umd"], cand["jibun"])]
+    if "bus_checked" in cand:   # 선정 단계 결과도 보관
+        pre = cand[cand["bus_checked"].astype(str).isin(["True", "true", "1"]) & ~cand["lot_id_"].isin(set(have["lot_id"]))]
+        if len(pre):
+            have = pd.concat([have, pd.DataFrame({"lot_id": pre["lot_id_"], "checked": "1", "bus_stop": pre["bus_stop"].fillna(""),
+                                                  "bus_stop_m": pre["bus_stop_m"].fillna(""), "bus_routes": pre["bus_routes"].fillna(""),
+                                                  "bus_targets": pre["bus_targets"].fillna("")})], ignore_index=True)
+    near = cand["walk_m"] <= cfg["tiers"]["station_m"][0]
+    todo = cand[~near & ~cand["lot_id_"].isin(set(have["lot_id"]))]
+    gb, new, msg, errs = ctx.gbus(), [], "", 0
+    if gb is not None and len(todo):
+        B = cfg.get("bus") or {}
+        tg = [a for a in anchors_xy(cfg, None) if a["name"] in B.get("targets", ["강남역", "시청역"])]
+        for _, r in todo.iterrows():
+            try:
+                b = direct_bus(gb, float(r["y"]), float(r["x"]), tg, B)
+                errs = 0
+            except QuotaExceeded:
+                msg = "경기도 버스 API 일일 한도"
+                break
+            except (_rq.RequestException, RuntimeError) as e:
+                errs += 1
+                msg = str(e)[:150]
+                if errs >= 10:
+                    break
+                continue
+            new.append({"lot_id": r["lot_id_"], "checked": "1", **({k: str(b[k.replace("bus_", "") if k != "bus_stop" else "stop"])
+                        for k in ("bus_stop", "bus_stop_m", "bus_routes", "bus_targets")} if b else {})})
+    if new:
+        have = pd.concat([have, pd.DataFrame(new)], ignore_index=True)
+    have = have.drop_duplicates("lot_id", keep="last").reindex(columns=cols).fillna("")
+    have.to_csv(f, index=False, encoding="utf-8-sig")
+    m = have.set_index("lot_id")
+    for c in ("bus_stop", "bus_routes", "bus_targets"):
+        cand[c] = cand["lot_id_"].map(m[c]).replace("", np.nan).fillna(cand.get(c))
+    cand["bus_stop_m"] = pd.to_numeric(cand["lot_id_"].map(m["bus_stop_m"]), errors="coerce").fillna(pd.to_numeric(cand.get("bus_stop_m"), errors="coerce"))
+    left = int((~near & ~cand["lot_id_"].isin(set(have["lot_id"]))).sum())
+    (d / "diag_bus.json").write_text(_json.dumps({"date": TR.today(), "done": len(new), "left": left, "with_bus": int(cand["bus_stop"].notna().sum()),
+                                                  "msg": msg}, ensure_ascii=False), encoding="utf-8")
+    print(f"광역버스 판정: 이번 {len(new)}곳, 남은 {left}곳, 직행 정류장 있는 단지 {int(cand['bus_stop'].notna().sum())}곳" + (f" ({msg})" if msg else ""))
+    return cand.drop(columns="lot_id_")
+
+
 def tiers_refresh(ctx: Ctx) -> dict:
     """후보군 등급 계산 -> data/screen/tiers.csv, 이력은 candidates_history.csv 에 누적(삭제 없음)."""
     from . import tiers as TI
@@ -216,6 +271,10 @@ def tiers_refresh(ctx: Ctx) -> dict:
         return {"msg": "candidates.csv 없음"}
     cand = pd.read_csv(src, dtype={"sgg": str, "jibun": str}, encoding="utf-8-sig")
     cand = _fill_school_roads(cand, d, cfg, ctx.kv)
+    try:
+        cand = _fill_bus(cand, d, ctx)
+    except Exception as e:  # noqa: BLE001
+        print(f"광역버스 판정 생략: {e}")
     fb = Path(cfg["paths"]["data"]) / "building.csv"
     bd = pd.read_csv(fb, dtype={"lot_id": str}, encoding="utf-8-sig") if fb.exists() else None
     t = TI.compute(cand, cfg, bd)

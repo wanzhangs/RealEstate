@@ -34,6 +34,12 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: 조회 캐시 복원 (버스 노선·도로·공시가격 등)
+        uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: apt-cache-${{ github.run_id }}
+          restore-keys: apt-cache-
       - name: 매매·전월세 갱신 + 리포트
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
@@ -56,6 +62,12 @@ jobs:
           git add data docs
           git diff --cached --quiet || git commit -m "data: 관심 단지 실거래 갱신 $(TZ=Asia/Seoul date +%F)"
           git pull --rebase -X theirs origin main && git push
+      - name: 조회 캐시 저장
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: cache
+          key: apt-cache-${{ github.run_id }}
       - name: 리포트 파일 첨부 (Actions 실행 화면에서 내려받기)
         uses: actions/upload-artifact@v4
         with:
