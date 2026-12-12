@@ -188,3 +188,11 @@ def load_config(path: str | Path = "config.yaml") -> dict:
     p = Path(path)
     user = yaml.safe_load(p.read_text(encoding="utf-8")) if p.exists() else {}
     return _merge(DEFAULTS, user or {})
+
+
+_SECRET_RE = re.compile(r"((?:serviceKey|key|apikey|api_key|KakaoAK)\s*[=:]\s*)[^&\s\"']+", re.I)
+
+
+def redact(text) -> str:
+    """오류 메시지·URL에서 인증키 값을 가린다 (공개 저장소에 커밋되는 파일용)."""
+    return _SECRET_RE.sub(r"\1***", str(text))

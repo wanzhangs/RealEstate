@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-from .util import KV, QuotaExceeded, current_ym, haversine_m, shift_ym, ym_range
+from .util import KV, QuotaExceeded, redact, current_ym, haversine_m, shift_ym, ym_range
 
 RH_URL = "https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade"
 VW = "https://api.vworld.kr/ned/data"
@@ -160,7 +160,7 @@ class VWorld:
             return fn(*a)
         except (requests.RequestException, RuntimeError, ValueError) as e:
             if len(self.errors) < 5:
-                self.errors.append(f"{fn.__name__}: {str(e)[:200]}")
+                self.errors.append(redact(f"{fn.__name__}: {str(e)[:200]}"))
             return np.nan
 
     def land_price(self, pnu_: str, year: int) -> float:
@@ -304,7 +304,7 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
                     for ym in yms:
                         tr.extend(rh.month(s, ym, ym in recent))
             except (requests.RequestException, RuntimeError) as e:
-                errs.append(f"{z['zone']}: 연립다세대 실거래 {str(e)[:200]}")
+                errs.append(redact(f"{z['zone']}: 연립다세대 실거래 {str(e)[:200]}"))
                 if len(errs) >= 3 and len({x.split(': ', 1)[1] for x in errs[-3:]}) == 1:
                     log(f"  [중단] 같은 오류 반복: {e}")
                     break

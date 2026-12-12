@@ -200,9 +200,10 @@ def _fill_school_roads(cand: pd.DataFrame, d: Path, cfg: dict, kv=None) -> pd.Da
     m = have.set_index("key")
     cand["school_roads"] = pd.to_numeric(cand["_key"].map(m["roads"]), errors="coerce")
     cand["school_road_names"] = cand["_key"].map(m["names"])
-    (d / "diag_osm.json").write_text(_json.dumps({"date": TR.today(), "todo": len(todo), "done": len(new), "calls": osm.calls,
+    from .util import redact
+    (d / "diag_osm.json").write_text(redact(_json.dumps({"date": TR.today(), "todo": len(todo), "done": len(new), "calls": osm.calls,
                                                   "known": int(cand["school_roads"].notna().sum()), "total": len(cand),
-                                                  "stopped": not osm.ok, "last_error": osm.err}, ensure_ascii=False), encoding="utf-8")
+                                                  "stopped": not osm.ok, "last_error": osm.err}, ensure_ascii=False)), encoding="utf-8")
     print(f"학교 길 건넘 판정: 이번 {len(new)}곳 추가, 누적 {int(cand['school_roads'].notna().sum())}/{len(cand)}" + (f" (중단: {osm.err})" if not osm.ok else ""))
     return cand.drop(columns="_key")
 
@@ -255,8 +256,9 @@ def _fill_bus(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
         cand[c] = cand["lot_id_"].map(m[c]).replace("", np.nan).fillna(cand.get(c))
     cand["bus_stop_m"] = pd.to_numeric(cand["lot_id_"].map(m["bus_stop_m"]), errors="coerce").fillna(pd.to_numeric(cand.get("bus_stop_m"), errors="coerce"))
     left = int((~near & ~cand["lot_id_"].isin(set(have["lot_id"]))).sum())
-    (d / "diag_bus.json").write_text(_json.dumps({"date": TR.today(), "done": len(new), "left": left, "with_bus": int(cand["bus_stop"].notna().sum()),
-                                                  "msg": msg}, ensure_ascii=False), encoding="utf-8")
+    from .util import redact
+    (d / "diag_bus.json").write_text(redact(_json.dumps({"date": TR.today(), "done": len(new), "left": left, "with_bus": int(cand["bus_stop"].notna().sum()),
+                                                  "msg": msg}, ensure_ascii=False)), encoding="utf-8")
     print(f"광역버스 판정: 이번 {len(new)}곳, 남은 {left}곳, 직행 정류장 있는 단지 {int(cand['bus_stop'].notna().sum())}곳" + (f" ({msg})" if msg else ""))
     return cand.drop(columns="lot_id_")
 
@@ -298,7 +300,8 @@ def cmd_redev_value(ctx: Ctx, a):
     except Exception as e:  # noqa: BLE001  원인을 파일로 남겨 로그 없이도 확인 가능하게
         st = {"ok": False, "msg": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}
     st["date"] = TR.today()
-    (out / "status.json").write_text(_json.dumps(st, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    from .util import redact
+    (out / "status.json").write_text(redact(_json.dumps(st, ensure_ascii=False, indent=1, default=str)), encoding="utf-8")
     print("재개발 업사이드:", {k: v for k, v in st.items() if k != "trace"})
 
 
