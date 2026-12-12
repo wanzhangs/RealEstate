@@ -1,0 +1,16 @@
+{
+ "ok": false,
+ "zones": 0,
+ "trades": 0,
+ "with_upside": 0,
+ "errors": [
+  "부개5: 연립다세대 실거래 403 Client Error: Forbidden for url: https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade?serviceKey=***&LAWD_CD=28237&",
+  "갈산1: 연립다세대 실거래 403 Client Error: Forbidden for url: https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade?serviceKey=***&LAWD_CD=28237&",
+  "마포2-1: 연립다세대 실거래 403 Client Error: Forbidden for url: https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade?serviceKey=***&LAWD_CD=11440&",
+  "십정3: 연립다세대 실거래 403 Client Error: Forbidden for url: https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade?serviceKey=***&LAWD_CD=28237&",
+  "신도림동293번지일대: 연립다세대 실거래 403 Client Error: Forbidden for url: https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade?serviceKey=***&LAWD_CD=11530&"
+ ],
+ "vworld_errors": [],
+ "vworld_calls": null,
+ "date": "2026-12-13"
+}
