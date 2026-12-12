@@ -132,7 +132,7 @@ def cmd_screen(ctx: Ctx, a):
         cx = P.attach_households(cx, cfg, ctx.kapt(), cfg["paths"]["data"], reb=ctx.reb(),
                                  sgg_names=dict(zip(sg["code"], sg["name"])))
         master, ranked, funnel = P.run_screen(cfg, trades, kakao, shuttle, sg, wp, complexes=cx, center=ctx.center,
-                                               gbus=ctx.gbus(), osm=ctx.osm())
+                                               gbus=ctx.gbus(), osm=None)   # 길 건넘 판정은 tiers 단계에서 나눠서 누적
         P.shuttle_points(cfg, kakao, sg)
         import json as _json
         Path(cfg["paths"]["data"], "meta.json").write_text(_json.dumps({
