@@ -171,7 +171,7 @@ def cmd_watch(ctx: Ctx, a):
         print(f"{a.action}: 새 매매 {ns}건, 새 전월세 {nr}건")
 
 
-def _fill_school_roads(cand: pd.DataFrame, d: Path, cfg: dict) -> pd.DataFrame:
+def _fill_school_roads(cand: pd.DataFrame, d: Path, cfg: dict, kv=None) -> pd.DataFrame:
     """단지->초등학교 큰길 횡단 판정을 data/screen/school_roads.csv 에 누적 (실행마다 최대 osm_per_run 곳씩)."""
     import json as _json
     from .osmroad import Overpass
@@ -185,7 +185,7 @@ def _fill_school_roads(cand: pd.DataFrame, d: Path, cfg: dict) -> pd.DataFrame:
                                               "names": pre["school_road_names"].fillna("")})], ignore_index=True)
     known = set(have["key"])
     todo = cand[cand["school_x"].notna() & ~cand["_key"].isin(known)].head(int(cfg["tiers"].get("osm_per_run", 400)))
-    osm, new = Overpass(pause=float(cfg["tiers"].get("osm_pause", 1.0))), []
+    osm, new = Overpass(kv, pause=float(cfg["tiers"].get("osm_pause", 1.0))), []
     for _, r in todo.iterrows():
         if not osm.ok:
             break
@@ -215,7 +215,7 @@ def tiers_refresh(ctx: Ctx) -> dict:
     if src is None:
         return {"msg": "candidates.csv 없음"}
     cand = pd.read_csv(src, dtype={"sgg": str, "jibun": str}, encoding="utf-8-sig")
-    cand = _fill_school_roads(cand, d, cfg)
+    cand = _fill_school_roads(cand, d, cfg, ctx.kv)
     fb = Path(cfg["paths"]["data"]) / "building.csv"
     bd = pd.read_csv(fb, dtype={"lot_id": str}, encoding="utf-8-sig") if fb.exists() else None
     t = TI.compute(cand, cfg, bd)
