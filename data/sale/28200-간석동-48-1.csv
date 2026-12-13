@@ -1,0 +1,17 @@
+﻿date,area,floor,price,cancelled,direct,name,first_seen
+2021-02-05,65.35,4,19200,False,False,유영(48-1),seed
+2021-02-27,65.35,6,15000,False,False,유영(48-1),seed
+2021-04-25,65.35,3,17500,False,False,유영(48-1),seed
+2021-05-14,65.07,11,15300,False,False,유영(48-1),seed
+2021-05-22,65.07,10,18000,False,False,유영(48-1),seed
+2021-07-25,65.35,7,18000,False,False,유영(48-1),seed
+2022-01-05,65.07,4,19000,False,False,유영(48-1),seed
+2022-06-09,65.07,6,18900,False,False,유영(48-1),seed
+2022-06-10,65.07,3,19500,False,False,유영(48-1),seed
+2022-06-18,65.07,9,20700,False,False,유영(48-1),seed
+2023-02-14,65.07,11,16500,False,False,유영(48-1),seed
+2023-09-04,65.07,7,18700,False,False,유영(48-1),seed
+2024-09-07,65.07,8,18900,False,False,유영(48-1),seed
+2024-10-26,65.07,2,17800,False,False,유영(48-1),seed
+2025-02-11,65.07,4,18000,False,False,유영(48-1),seed
+2025-04-15,65.07,5,18200,True,False,유영(48-1),seed

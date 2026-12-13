@@ -1,0 +1,17 @@
+﻿date,area,floor,price,cancelled,direct,name,first_seen
+2021-10-04,59.96,1,65000,False,False,금호2,seed
+2023-04-12,84.87,3,72000,False,False,금호2,seed
+2024-11-02,59.96,8,58000,False,False,금호2,seed
+2025-02-12,59.96,12,58000,False,False,금호2,seed
+2025-03-12,84.87,1,71000,False,False,금호2,seed
+2025-05-09,84.87,4,70000,False,False,금호2,seed
+2025-05-12,84.87,11,68000,False,True,금호2,seed
+2025-06-19,84.87,13,72000,False,False,금호2,seed
+2025-09-06,59.96,14,60000,False,False,금호2,seed
+2026-05-30,59.96,15,64500,False,False,금호2,seed
+2026-08-31,59.96,14,63300,False,False,금호2,seed
+2026-09-03,84.87,5,81500,False,False,금호2,seed
+2026-09-22,59.96,10,63500,False,False,금호2,seed
+2026-10-17,59.96,7,66500,False,False,금호2,seed
+2026-10-19,59.96,5,70000,False,False,금호2,seed
+2026-11-21,59.96,4,66500,False,False,금호2,seed

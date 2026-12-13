@@ -1,0 +1,17 @@
+﻿date,area,floor,price,cancelled,direct,name,first_seen
+2021-01-12,45.99,1,21000,False,False,신성(572),seed
+2021-01-14,48.87,1,25000,False,False,신성(572),seed
+2021-01-15,50.04,1,24500,False,False,신성(572),seed
+2021-02-15,45.99,3,21400,False,False,신성(572),seed
+2021-03-29,50.04,3,27000,False,False,신성(572),seed
+2021-09-15,50.04,5,31745,False,False,신성(572),seed
+2022-04-16,48.87,5,27000,False,False,신성(572),seed
+2022-04-16,52.56,3,26000,False,False,신성(572),seed
+2022-04-19,48.87,5,27540,False,False,신성(572),seed
+2022-04-22,48.87,5,26540,False,False,신성(572),seed
+2022-05-05,48.87,5,27540,False,False,신성(572),seed
+2022-05-12,48.87,1,26500,False,False,신성(572),seed
+2023-01-05,50.04,4,17335,False,False,신성(572),seed
+2023-01-10,48.87,3,17220,False,False,신성(572),seed
+2023-07-03,48.87,2,16720,False,False,신성(572),seed
+2023-07-22,50.04,1,17745,False,False,신성(572),seed

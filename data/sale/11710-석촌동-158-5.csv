@@ -1,0 +1,17 @@
+﻿date,area,floor,price,cancelled,direct,name,first_seen
+2021-02-27,129.45,12,155000,False,False,미켈란호수가,seed
+2021-06-21,129.45,13,170000,False,False,미켈란호수가,seed
+2022-02-14,129.45,4,180000,False,False,미켈란호수가,seed
+2022-04-21,129.45,14,130000,False,True,미켈란호수가,seed
+2022-05-12,136.8,19,210000,False,False,미켈란호수가,seed
+2023-02-25,134.86,3,170000,False,False,미켈란호수가,seed
+2025-03-05,129.45,3,170000,False,False,미켈란호수가,seed
+2025-11-03,136.8,8,210000,True,False,미켈란호수가,seed
+2025-11-29,129.45,14,198000,False,False,미켈란호수가,seed
+2025-12-03,129.45,25,215000,False,False,미켈란호수가,seed
+2026-02-07,129.45,15,215000,True,False,미켈란호수가,seed
+2026-03-27,129.45,10,205000,False,False,미켈란호수가,seed
+2026-05-21,129.45,4,181000,False,False,미켈란호수가,seed
+2026-06-26,136.8,13,217000,False,False,미켈란호수가,seed
+2026-08-03,136.8,6,207000,False,False,미켈란호수가,seed
+2026-10-17,136.8,19,221500,False,False,미켈란호수가,seed
