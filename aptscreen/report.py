@@ -571,6 +571,18 @@ $('#colorBy').onchange=e=>{colorBy=e.target.value;legend();drawMap(LAST)};
 $('#reset').onclick=()=>{$$('#filters input[type=number],#q').forEach(i=>i.value='');$('#reg').value='';$('#rdF').value='';$('#nInMin').value='';$$('#tChips input').forEach(i=>i.checked=true);render()};
 $('#ringName').innerHTML=(D.anchors||[]).map(a=>`<b style="color:${a.color}">${a.name} ${a.rings.join('/')}km</b>`).join(' · ');
 sortable('#ntbl',NS,drawNew);
+// 공통 정렬: data-k 정렬이 없는 모든 표의 머리글 클릭 -> 오름/내림차순 (숫자·억·%·m 인식, 빈칸은 항상 아래)
+function cellVal(td){if(!td)return null;const t=(td.dataset.v??td.textContent).trim();if(!t||t==='-'||t==='–'||t==='—')return null;
+ const e=t.match(/^(-?[\d.,]+)\s*억(?:\s*([\d,]+))?/);if(e)return parseFloat(e[1].replace(/,/g,''))*1e4+(e[2]?parseFloat(e[2].replace(/,/g,'')):0);
+ const m=t.match(/^[▲▼+]?\s*(-?[\d,]*\.?\d+)\s*(%|m|㎡|km|곳|세대|년|건|분|점)?(\s|$|\/|\()/);if(m)return parseFloat(m[1].replace(/,/g,''));return t}
+const GSORT={};
+function gsortApply(tb){const st=GSORT[tb.id||'_'];if(!st)return;const body=tb.tBodies[0];if(!body)return;
+ const rows=[...body.rows].filter(r=>r.cells.length>1);rows.sort((a,b)=>{const x=cellVal(a.cells[st.i]),y=cellVal(b.cells[st.i]);
+  if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;const c=(typeof x==='number'&&typeof y==='number')?x-y:String(x).localeCompare(String(y),'ko',{numeric:true});return st.asc?c:-c});
+ rows.forEach(r=>body.appendChild(r));[...tb.tHead.rows[0].cells].forEach((th,k)=>{if(th.dataset.k)return;th.classList.toggle('asc',k===st.i&&st.asc);th.classList.toggle('desc',k===st.i&&!st.asc)})}
+document.addEventListener('click',ev=>{const th=ev.target.closest('thead th');if(!th||th.dataset.k)return;const tb=th.closest('table');if(!tb||!tb.tBodies[0])return;
+ const i=[...th.parentNode.cells].indexOf(th),key=tb.id||'_',st=GSORT[key];GSORT[key]={i,asc:st&&st.i===i?!st.asc:false};gsortApply(tb)});
+
 const TIER_ORDER=['1군','2군','3군','재개발','제외(세대수)','이력'];let TSEL='1군';
 const GN=['g_school','g_station','g_hh','g_shuttle','g_dsr','g_core'],GL=['학교','역·버스','세대','셔틀','회사','핵심지'];
 function gb(v){return v==null?'<span class="g gx">-</span>':`<span class="g g${v}">${v}</span>`}
@@ -578,7 +590,7 @@ function mainSale(id){const l=(D.lots||[]).find(x=>x.id===id);if(!l)return null;
 function drawTiers(){const T=D.tiers||[];const H=D.hist||[];const cnt={};T.forEach(r=>cnt[r.tier]=(cnt[r.tier]||0)+1);
  const rd=(D.lots||[]).filter(l=>l.rd&&l.rd.self!=null);cnt['재개발']=(D.rv||[]).length;cnt['이력']=H.length;
  $('#tierChips').innerHTML=TIER_ORDER.map(k=>`<button class="tchip ${k===TSEL?'on':''}" data-k="${k}">${k} ${cnt[k]||0}</button>`).join('');
- $$('#tierChips .tchip').forEach(b=>b.onclick=()=>{TSEL=b.dataset.k;drawTiers()});
+ $$('#tierChips .tchip').forEach(b=>b.onclick=()=>{TSEL=b.dataset.k;delete GSORT.ttbl;drawTiers()});
  const c=D.tcfg||{};const sm=(c.station_m||[800,1200,1600]);
  $('#tierNote').innerHTML=`등급 0(최상)~3. 합계 = 맨해튼 거리(낮을수록 좋음). 1군: 모든 항목 ≤${c.tier1_max_grade??1} · 2군: 3등급 없음, 2등급 ≤${c.tier2_max_twos??2}개 · 역: 도보 ${sm.join('/')}m, 강남·시청 직행 광역버스 정류장은 도보 등급+1 · 학교: 큰길 안 건너고 ${(c.school_m||[300])[0]}m=0, 길 하나 건넘=1`;
  const th=$('#ttbl thead'),tb=$('#ttbl tbody');
@@ -593,7 +605,7 @@ function drawTiers(){const T=D.tiers||[];const H=D.hist||[];const cnt={};T.forEa
  tb.innerHTML=rows.map(r=>{const inL=(D.lots||[]).some(l=>l.id===r.lot_id);const bus=r.bus_stop?`<br><span class="muted">🚌 ${r.bus_stop} ${r.bus_stop_m}m · ${r.bus_routes}→${r.bus_targets}</span>`:'';
   const sch=r.school_name?`${r.school_name} ${Math.round(r.school_m)}m${r.school_roads>0?` <span class="muted">(${r.school_road_names} 건넘)</span>`:''}`:'';
   return `<tr ${inL?`onclick="goTrend('${r.lot_id}')" style="cursor:pointer"`:''}><td>${r.tier_rank}</td><td class="l"><b>${r.name}</b></td><td class="l">${(r.sgg_name||'').replace('경기도 ','')} ${r.umd}</td><td><b>${r.l1??''}</b></td>${GN.map(g=>`<td>${gb(r[g])}</td>`).join('')}
-  <td>${r.hh?Math.round(r.hh):''}</td><td class="l">${r.station_name||''} ${r.walk_m?Math.round(r.walk_m)+'m':''}${bus}</td><td class="l">${sch}</td><td class="l">${r.core_name||''} ${r.core_km??''}km</td><td>${eok(mainSale(r.lot_id))}</td><td class="l muted">${r.weak||''}</td></tr>`}).join('')||'<tr><td class="l muted" colspan="15">해당 단지 없음</td></tr>'}
+  <td>${r.hh?Math.round(r.hh):''}</td><td class="l">${r.station_name||''} ${r.walk_m?Math.round(r.walk_m)+'m':''}${bus}</td><td class="l">${sch}</td><td class="l">${r.core_name||''} ${r.core_km??''}km</td><td>${eok(mainSale(r.lot_id))}</td><td class="l muted">${r.weak||''}</td></tr>`}).join('')||'<tr><td class="l muted" colspan="15">해당 단지 없음</td></tr>';gsortApply($('#ttbl'))}
 drawTiers();
 legend();wpanel();$('#rlg').innerHTML='정비구역 단계: '+RORD.map(k=>`<i style="background:${RCOL[k]}"></i>${k}`).join('')+` · 단지 반경 ${(D.redev||{}).nearKm}km 안 구역(본 단지 포함, 위치 못 찾은 구역 제외)`;
 const start=()=>{initMap();render();if(!ML)$('#map').innerHTML='<div class="nochart">지도 라이브러리를 불러오지 못했습니다 (인터넷 연결 필요)</div>'};

@@ -1,0 +1,28 @@
+# 작업 지침 (wanzhangs/RealEstate)
+
+이 저장소는 **공개**이고 GitHub Pages(wanzhangs.github.io/RealEstate)로 게시된다. 커밋되는 모든 파일은 누구나 볼 수 있다.
+
+## 보안: 인증키는 절대 커밋하지 않는다 (2026-12-13 사고 후 지침)
+
+사고: 재개발 업사이드 단계가 오류 메시지(요청 URL 포함)를 `data/redev_value/status.json`에 그대로 써서
+`DATA_GO_KR_KEY` 값이 커밋됐다. 이력은 재작성했다. 같은 일이 반복되지 않도록:
+
+1. **서버용 키**(`DATA_GO_KR_KEY`, `KAKAO_REST_KEY`, `VWORLD_KEY`)는 GitHub Secrets / 환경변수로만 다룬다.
+   config.yaml, data/, docs/, 테스트 픽스처 어디에도 값을 쓰지 않는다.
+   (`KAKAO_JS_KEY`는 도메인 제한된 브라우저 공개키라 리포트 HTML에 들어가는 것이 정상)
+2. **커밋되는 파일에 오류·예외 메시지·URL을 쓸 때는 반드시 `aptscreen.util.redact()`를 거친다.**
+   requests 예외 문자열에는 `serviceKey=...`가 포함된 요청 URL이 들어 있다. `str(e)`를 그대로 저장하지 않는다.
+3. 진단 파일(`status.json`, `diag_*.json`)에는 원인 요약만 남기고, 상세 traceback은 Actions 로그(비밀값 자동 마스킹)에 출력한다.
+4. 워크플로의 커밋 단계는 `scripts/check_secrets.sh`를 실행한다. 스테이징된 변경분에 서버용 키 값(원문·URL 인코딩)이 있으면
+   커밋을 중단한다. 새 워크플로를 만들거나 커밋 단계를 바꿀 때도 이 검사와 키 환경변수를 유지한다.
+5. `tests/test_security.py`가 커밋된 data/·docs/ 파일에서 마스킹 안 된 `serviceKey=`·`key=` 값을 찾는다. 실패하면 커밋하지 않는다.
+6. 키가 새로 노출되면: 파일에서 지우고, `git filter-branch`로 해당 커밋들만 재작성해 `--force-with-lease`로 push한다.
+   (사용자 결정: 키 재발급은 하지 않음. GitHub에 남는 고아 커밋은 GitHub 지원 요청으로만 완전 삭제 가능)
+
+## 작업 방식
+- 실행은 GitHub Actions(daily: 매일 05:23·12:41 KST, full-rescreen: 매주 일요일 03:17 KST)에서 하고 결과는 봇이 커밋·push한다.
+- 후보 이력(`data/screen/candidates_history.csv`)은 append-only — 행을 지우지 않는다.
+- 오래 걸리는 외부 조회(OSM 도로, 경기도 버스)는 결과를 data/screen/*.csv 에 누적하고 실행마다 한도까지만 이어서 한다.
+- 리포트의 모든 표는 머리글 클릭으로 오름/내림차순 정렬된다. 새 표를 추가할 때 `<thead>`/`<tbody>`를 갖추면 공통 정렬이 자동 적용된다.
+- 비공개 로그 없이도 원인을 볼 수 있게, Actions 작업 로그는 공개 API로 받을 수 있다:
+  `curl -sL https://api.github.com/repos/wanzhangs/realestate/actions/jobs/<job_id>/logs`

@@ -76,6 +76,8 @@ jobs:
           git config user.name "apt-report-bot"
           git config user.email "actions@users.noreply.github.com"
           git add data docs
+          bash scripts/check_secrets.sh      # 서버용 키 값이 커밋에 들어가면 중단 (CLAUDE.md 보안 지침)
+          pip install -q pytest && python -m pytest -q tests/test_security.py || { git reset -q; exit 1; }
           git diff --cached --quiet || git commit -m "data: 관심 단지 전체 재선정 $(TZ=Asia/Seoul date +%F)"
           git pull --rebase -X theirs origin main && git push
       - name: 실거래 원본 캐시 저장 (중간에 멈춰도 저장)
