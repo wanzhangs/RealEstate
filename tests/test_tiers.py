@@ -98,3 +98,19 @@ def test_bldggeo_spread():
     assert abs(c[0] - 37.0005) < 1e-6 and abs(c[1] - 127.0005) < 1e-6
     s = spread((37.0, 127.0), [(37.0, 127.0), (37.0, 127.002), (37.0, 127.004)], (37.0, 127.01))
     assert s["min"] < s["mid"] < s["max"] and abs(s["rep"] - s["max"]) < 1
+
+
+def test_bldggeo_match_by_name():
+    from aptscreen.bldggeo import VWorldBldg
+
+    class KV0:
+        d = {}
+        def has(self, k): return k in self.d
+        def get(self, k): return self.d[k]
+        def set(self, k, v): self.d[k] = v
+        def hit(self, *a): pass
+    kv = KV0()
+    kv.d["vwb2:37.00000,127.00000"] = [{"p": {"buld_nm": "롯데캐슬골드타운 101동"}, "c": [37.0, 127.0]},
+                                      {"p": {"buld_nm": "성복초등학교"}, "c": [37.001, 127.0]}]
+    vb = VWorldBldg("k", kv)
+    assert vb.buildings(37.0, 127.0, "성복역롯데캐슬골드타운", "100") == [(37.0, 127.0)]

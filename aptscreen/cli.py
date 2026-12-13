@@ -291,7 +291,7 @@ def _fill_geo(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
     cand["lot_id_"] = [lot_id(str(s), u, str(j)) for s, u, j in zip(cand["sgg"], cand["umd"], cand["jibun"])]
     key, kakao_ok = os.environ.get("VWORLD_KEY"), bool(os.environ.get("KAKAO_REST_KEY"))
     todo = cand[~cand["lot_id_"].isin(set(have["lot_id"].astype(str)))].head(int(cfg["tiers"].get("geo_per_run", 300)))
-    new, err, fails = [], "", 0
+    new, err, fails, vb = [], "", 0, None
     if key and kakao_ok and len(todo):
         vb, kk = VWorldBldg(key, ctx.kv, os.environ.get("VWORLD_DOMAIN", "https://wanzhangs.github.io")), ctx.kakao()
         names = dict(zip(*[pd.read_csv(Path(cfg["paths"]["data"]) / "sigungu.csv", dtype={"code": str}, encoding="utf-8-sig")[c] for c in ("code", "name")]))
@@ -301,9 +301,7 @@ def _fill_geo(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
             if _t.time() > dl:
                 break
             try:
-                g = kk.geocode(f"{names.get(str(r['sgg']), '')} {r['umd']} {r['jibun']}")
-                pn = _pnu(g.get("b_code", ""), str(r["jibun"])) if g else None
-                dongs = vb.buildings(pn) if pn else None
+                dongs = vb.buildings(float(r["y"]), float(r["x"]), str(r["name"]), str(r["jibun"]))
                 if dongs is None:
                     fails += 1
                     err = vb.err or "PNU 없음"
@@ -339,7 +337,8 @@ def _fill_geo(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
     for c in cols[1:]:
         cand["geo_" + c] = cand["lot_id_"].map(m[c]) if c in m else np.nan
     (d / "diag_geo.json").write_text(redact(_json.dumps({"date": TR.today(), "done": len(new), "known": int(cand["geo_n_dong"].notna().sum()),
-                                                        "total": len(cand), "fails": fails, "last_error": err}, ensure_ascii=False)), encoding="utf-8")
+                                                        "total": len(cand), "fails": fails, "last_error": err,
+                                                        "sample_keys": getattr(vb, "keys", []) if vb is not None else []}, ensure_ascii=False)), encoding="utf-8")
     print(f"동별 위치: 이번 {len(new)}곳, 누적 {int(cand['geo_n_dong'].notna().sum())}/{len(cand)}" + (f" (오류: {redact(err)})" if err else ""))
     return cand.drop(columns="lot_id_")
 

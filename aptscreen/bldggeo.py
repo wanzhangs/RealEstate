@@ -37,15 +37,11 @@ class VWorldBldg:
         self.s = requests.Session()
         self.err = ""
 
-    def buildings(self, pnu: str) -> list[tuple[float, float]] | None:
-        ck = f"vwb:{pnu}"
-        if self.kv is not None and self.kv.has(ck):
-            return self.kv.get(ck)
-        if self.kv is not None:
-            self.kv.hit("vworld", self.limit)
+    keys: list = []          # 응답 속성 이름 표본 (진단용)
+
+    def _get(self, params: dict) -> dict | None:
         q = {"service": "data", "request": "GetFeature", "data": LAYER, "key": self.key, "format": "json",
-             "crs": "EPSG:4326", "geometry": "true", "attribute": "true", "size": 1000, "page": 1,
-             "attrFilter": f"pnu:=:{pnu}"}
+             "crs": "EPSG:4326", "geometry": "true", "attribute": "true", "size": 1000, "page": 1, **params}
         if self.domain:
             q["domain"] = self.domain
         r = self.s.get(URL, params=q, timeout=30)
@@ -53,16 +49,49 @@ class VWorldBldg:
         js = (r.json() or {}).get("response") or {}
         st = js.get("status")
         if st == "NOT_FOUND":
-            out = []
-        elif st != "OK":
+            return {"features": []}
+        if st != "OK":
             self.err = str(js.get("error") or st)[:200]
             return None
+        return {"features": (((js.get("result") or {}).get("featureCollection") or {}).get("features")) or []}
+
+    def buildings(self, lat: float, lon: float, name: str, jibun: str, r_m: float = 250) -> list[tuple[float, float]] | None:
+        """대표점 주변 사각형(BOX)의 건물 중 이 단지 건물만: 건물명에 단지명이 들어 있거나 지번(본번-부번)이 같은 건물."""
+        ck = f"vwb2:{lat:.5f},{lon:.5f}"
+        if self.kv is not None and self.kv.has(ck):
+            feats = self.kv.get(ck)
         else:
-            feats = (((js.get("result") or {}).get("featureCollection") or {}).get("features")) or []
-            out = [c for c in (_centroid(f.get("geometry") or {}) for f in feats) if c]
-        if self.kv is not None:
-            self.kv.set(ck, out)
+            if self.kv is not None:
+                self.kv.hit("vworld", self.limit)
+            dy, dx = r_m / 111000, r_m / (111000 * 0.8)
+            res = self._get({"geomFilter": f"BOX({lon - dx:.6f},{lat - dy:.6f},{lon + dx:.6f},{lat + dy:.6f})"})
+            if res is None:
+                return None
+            feats = [{"p": {k: v for k, v in (f.get("properties") or {}).items() if isinstance(v, (str, int, float))},
+                      "c": _centroid(f.get("geometry") or {})} for f in res["features"]]
+            if self.kv is not None:
+                self.kv.set(ck, feats)
+        if feats and not self.keys:
+            self.keys = sorted(feats[0]["p"].keys())[:30]
+        tok = [t for t in _tokens(name) if len(t) >= 2]
+        bon, _, bu = str(jibun).partition("-")
+        out = []
+        for f in feats:
+            if not f["c"]:
+                continue
+            p = f["p"]
+            nm = " ".join(str(v) for k, v in p.items() if "nm" in k.lower() or "name" in k.lower())
+            lot = [str(v).lstrip("0") for k, v in p.items() if any(x in k.lower() for x in ("lnbr", "bun", "jibun", "mnnm", "slno"))]
+            win = {t[i:i + 4] for t in tok for i in range(max(1, len(t) - 3))} if tok else set()
+            if (tok and (any(t in nm for t in tok) or any(w in nm for w in win))) or (bon and bon.lstrip("0") in lot and (not bu or bu.lstrip("0") in lot or "" in lot)):
+                out.append(tuple(f["c"]))
         return out
+
+
+def _tokens(name: str) -> list[str]:
+    import re
+    s = re.sub(r"\(.*?\)|아파트|[0-9]+단지|[0-9]+차", " ", str(name))
+    return [t for t in re.split(r"[\s·,]+", s) if t]
 
 
 def spread(rep: tuple[float, float], dongs: list[tuple[float, float]], target: tuple[float, float]) -> dict | None:
