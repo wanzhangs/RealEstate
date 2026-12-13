@@ -502,7 +502,7 @@ def station_fail_stage(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     from .tiers import station_grade
     g = [station_grade(w, b, cfg) for w, b in zip(df["walk_m"], df["bus_stop_m"])]
     chk = df["bus_checked"] if "bus_checked" in df else pd.Series(True, index=df.index)
-    _fail(df, pd.Series([x < 3 or not c for x, c in zip(g, chk)], index=df.index), "station_and_bus_too_far")
+    _fail(df, pd.Series([x < 4 or not c for x, c in zip(g, chk)], index=df.index), "station_and_bus_too_far")
     return df
 
 

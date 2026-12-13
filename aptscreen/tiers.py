@@ -1,8 +1,8 @@
 """후보군 등급(가중치 대신 이산 등급 + 맨해튼 거리).
 
-항목별 등급 0(최상)~3(최하): 초등학교 · 역(광역버스 보정) · 세대수 · 셔틀 · 회사(DSR) 거리 · 핵심지(시청·강남·판교) 거리.
-순위 = 등급 합(이상점 (0,…,0)에서의 맨해튼 거리). 동점은 하락기 회전율(liq_pct) 높은 순.
-1군: 모든 항목 <= tier1_max_grade / 2군: 3등급 없음 + 2등급 <= tier2_max_twos / 3군: 나머지 통과 단지.
+항목별 등급 1(최상)~4(최하): 초등학교 · 역(광역버스 보정) · 세대수 · 셔틀 · 회사(DSR) 거리 · 핵심지(시청·강남·판교) 거리.
+순위 = 등급 합(이상점 (1,…,1)에서의 맨해튼 거리 + 6). 동점은 하락기 회전율(liq_pct) 높은 순.
+1군: 모든 항목 <= tier1_max_grade(2) / 2군: 4등급 없음 + 3등급 <= tier2_max_threes(2) / 3군: 나머지 통과 단지.
 이력(candidates_history.csv)은 지우지 않고 누적: 처음·마지막 발견일, 등급 변화, 현재 충족 여부.
 """
 from __future__ import annotations
@@ -18,7 +18,8 @@ from .util import haversine_m
 GRADES = ["g_school", "g_station", "g_hh", "g_shuttle", "g_dsr", "g_core"]
 LABEL = {"g_school": "초등학교", "g_station": "역·광역버스", "g_hh": "세대수", "g_shuttle": "셔틀",
          "g_dsr": "회사 거리", "g_core": "핵심지 거리"}
-SHUTTLE = {1.0: 0, 0.7: 1, 0.3: 2}
+SHUTTLE = {1.0: 1, 0.7: 2, 0.3: 3}
+WORST = 4
 
 
 def _nan(v) -> bool:
@@ -26,16 +27,17 @@ def _nan(v) -> bool:
 
 
 def bins(v, edges) -> int:
+    """edges 이하 구간 순서대로 1, 2, 3 … , 모두 넘으면 len(edges)+1. 값 없음 = 최하(4)."""
     if _nan(v):
-        return 3
-    for g, e in enumerate(edges):
+        return WORST
+    for g, e in enumerate(edges, 1):
         if v <= e:
             return g
-    return len(edges)
+    return len(edges) + 1
 
 
 def walk_grade(m, cfg) -> int:
-    return min(bins(m, cfg["tiers"]["station_m"]), 3)
+    return min(bins(m, cfg["tiers"]["station_m"]), WORST)
 
 
 def station_grade(walk_m, bus_stop_m, cfg) -> int:
@@ -43,27 +45,27 @@ def station_grade(walk_m, bus_stop_m, cfg) -> int:
     g = walk_grade(walk_m, cfg)
     if not _nan(bus_stop_m):
         g = min(g, walk_grade(float(bus_stop_m) * cfg["tiers"]["bus_detour"], cfg) + 1)
-    return min(g, 3)
+    return min(g, WORST)
 
 
 def school_grade(m, roads, cfg) -> int:
     near, far = cfg["tiers"]["school_m"]
     if _nan(m):
-        return 3
+        return 4
     if _nan(roads):                       # 도로 판정 없음 -> 거리만
-        return 0 if m <= cfg["school"]["inside_m"] else 1 if m <= near else 2 if m <= far else 3
+        return 1 if m <= cfg["school"]["inside_m"] else 2 if m <= near else 3 if m <= far else 4
     if roads == 0:
-        return 0 if m <= near else 2 if m <= far else 3
+        return 1 if m <= near else 3 if m <= far else 4
     if roads == 1 and m <= far:
-        return 1
-    return 2 if m <= far else 3
+        return 2
+    return 3 if m <= far else 4
 
 
 def hh_grade(hh, cfg) -> int | None:
     e = cfg["tiers"]["households"]
     if _nan(hh) or hh < e[-1]:
         return None
-    return 0 if hh >= e[0] else 1 if hh >= e[1] else 2
+    return 1 if hh >= e[0] else 2 if hh >= e[1] else 3
 
 
 def compute(cand: pd.DataFrame, cfg: dict, building: pd.DataFrame | None = None) -> pd.DataFrame:
@@ -89,19 +91,19 @@ def compute(cand: pd.DataFrame, cfg: dict, building: pd.DataFrame | None = None)
     df["g_school"] = [school_grade(m, r, cfg) for m, r in zip(df["school_m"], df.get("school_roads", pd.Series(np.nan, index=df.index)))]
     df["g_station"] = [station_grade(w, b, cfg) for w, b in zip(df["walk_m"], df.get("bus_stop_m", pd.Series(np.nan, index=df.index)))]
     df["g_hh"] = [hh_grade(h, cfg) for h in df["hh"]]
-    df["g_shuttle"] = [SHUTTLE.get(round(float(s), 1), 3) if not _nan(s) else 3 for s in df["sam_score"]]
-    df["g_dsr"] = [min(bins(d, T["dsr_km"]), 3) for d in dsr]
-    df["g_core"] = [min(bins(d, T["core_km"]), 3) for d in df["core_km"]]
+    df["g_shuttle"] = [SHUTTLE.get(round(float(s), 1), WORST) if not _nan(s) else WORST for s in df["sam_score"]]
+    df["g_dsr"] = [min(bins(d, T["dsr_km"]), WORST) for d in dsr]
+    df["g_core"] = [min(bins(d, T["core_km"]), WORST) for d in df["core_km"]]
     ok = df["g_hh"].notna()
     G = df.loc[ok, GRADES].astype(int)
     df["l1"] = np.nan
     df.loc[ok, "l1"] = G.sum(axis=1)
     mx = G.max(axis=1)
-    twos = (G == 2).sum(axis=1)
+    threes = (G == 3).sum(axis=1)
     df["tier"] = "제외(세대수)"
     df.loc[ok, "tier"] = np.where(mx <= T["tier1_max_grade"], "1군",
-                                  np.where((mx <= 2) & (twos <= T["tier2_max_twos"]), "2군", "3군"))
-    df["weak"] = [", ".join(LABEL[g] for g in GRADES if not _nan(r[g]) and r[g] >= 2) for _, r in df.iterrows()]
+                                  np.where((mx <= 3) & (threes <= T["tier2_max_threes"]), "2군", "3군"))
+    df["weak"] = [", ".join(LABEL[g] for g in GRADES if not _nan(r[g]) and r[g] >= 3) for _, r in df.iterrows()]
     df = df.sort_values(["tier", "l1", "liq_pct"], ascending=[True, True, False]).reset_index(drop=True)
     df["tier_rank"] = df.groupby("tier").cumcount() + 1
     return df

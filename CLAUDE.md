@@ -26,3 +26,11 @@
 - 리포트의 모든 표는 머리글 클릭으로 오름/내림차순 정렬된다. 새 표를 추가할 때 `<thead>`/`<tbody>`를 갖추면 공통 정렬이 자동 적용된다.
 - 비공개 로그 없이도 원인을 볼 수 있게, Actions 작업 로그는 공개 API로 받을 수 있다:
   `curl -sL https://api.github.com/repos/wanzhangs/realestate/actions/jobs/<job_id>/logs`
+
+## 누적 파일 보호 (2026-12-13 사고 후 지침)
+사고: 대기열에서 기다리던 일일 실행이 오래된 커밋으로 체크아웃한 뒤 `pull --rebase -X theirs`로 push해,
+후보 이력(773→590행)·버스·도로 판정·건축물대장이 예전 버전으로 덮어써졌다. 복구했다. 재발 방지:
+- 워크플로 첫 checkout은 `ref: main`(시작 시점 최신)으로 한다.
+- push는 반드시 `scripts/safe_push.sh`로 한다. 원격이 앞서 있으면 원격 기준으로 다시 쌓고,
+  누적 파일(`aptscreen/appendmerge.py`의 APPEND 목록)은 키 기준 합집합으로 병합한다. `-X theirs`/`--force`로 덮어쓰지 않는다.
+- 새 누적 파일을 만들면 APPEND 목록에 키와 함께 추가한다.

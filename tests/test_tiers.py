@@ -13,22 +13,22 @@ CFG = _merge(DEFAULTS, {"workplace": {"lat": 37.2235, "lon": 127.0634},
 
 
 def test_station_grade_bus_one_step_worse():
-    assert T.station_grade(700, None, CFG) == 0
-    assert T.station_grade(1500, None, CFG) == 2
-    assert T.station_grade(2500, None, CFG) == 3
-    assert T.station_grade(2500, 300, CFG) == 1      # 정류장 300m*1.3 -> 0등급 +1
-    assert T.station_grade(700, 100, CFG) == 0       # 역이 더 좋으면 역 등급
-    assert T.station_grade(1100, 700, CFG) == 1      # 정류장 910m -> 1+1=2, 역 1 -> 1
+    assert T.station_grade(700, None, CFG) == 1
+    assert T.station_grade(1500, None, CFG) == 3
+    assert T.station_grade(2500, None, CFG) == 4
+    assert T.station_grade(2500, 300, CFG) == 2      # 정류장 300m*1.3 -> 1등급 +1
+    assert T.station_grade(700, 100, CFG) == 1       # 역이 더 좋으면 역 등급
+    assert T.station_grade(1100, 700, CFG) == 2      # 정류장 910m -> 2+1=3, 역 2 -> 2
 
 
 def test_school_and_hh_grades():
-    assert T.school_grade(120, 0, CFG) == 0
-    assert T.school_grade(250, 1, CFG) == 1
-    assert T.school_grade(500, 0, CFG) == 2
-    assert T.school_grade(250, 2, CFG) == 2
-    assert T.school_grade(120, float("nan"), CFG) == 0
-    assert T.school_grade(None, None, CFG) == 3
-    assert T.hh_grade(850, CFG) == 0 and T.hh_grade(720, CFG) == 1 and T.hh_grade(510, CFG) == 2
+    assert T.school_grade(120, 0, CFG) == 1
+    assert T.school_grade(250, 1, CFG) == 2
+    assert T.school_grade(500, 0, CFG) == 3
+    assert T.school_grade(250, 2, CFG) == 3
+    assert T.school_grade(120, float("nan"), CFG) == 1
+    assert T.school_grade(None, None, CFG) == 4
+    assert T.hh_grade(850, CFG) == 1 and T.hh_grade(720, CFG) == 2 and T.hh_grade(510, CFG) == 3
     assert T.hh_grade(400, CFG) is None and T.hh_grade(float("nan"), CFG) is None
 
 
@@ -77,3 +77,16 @@ def test_redev_scenario_and_pnu():
     assert abs(base["jongjeon"] - (33 * 8_000_000 * 1.5 / 1e4 + 45 * 1_500_000 * 0.1 / 1e4)) < 1
     assert base["burden"] == base["member"] - base["jongjeon"]
     assert sc[0]["ratio"] < sc[1]["ratio"] < sc[2]["ratio"]
+
+
+def test_appendmerge_keeps_all_rows():
+    from aptscreen.appendmerge import merge
+    old = "lot_id,name,sgg_name,umd,first_seen,last_seen,first_tier,tier,best_tier,status,tier_log\n" \
+          "a,A,x,u,2026-12-01,2026-12-05,1군,1군,1군,충족,2026-12-01:1군\nb,B,x,u,2026-12-01,2026-12-05,2군,2군,2군,충족,2026-12-01:2군\n"
+    stale = "lot_id,name,sgg_name,umd,first_seen,last_seen,first_tier,tier,best_tier,status,tier_log\n" \
+            "a,A,x,u,2026-12-01,2026-12-06,1군,2군,1군,충족,2026-12-01:1군 2026-12-06:2군\n"
+    out = pd.read_csv(__import__("io").StringIO(merge("data/screen/candidates_history.csv", stale, old))).set_index("lot_id")
+    assert set(out.index) == {"a", "b"}                       # 오래된 실행 결과가 b 를 지우지 못함
+    assert out.at["a", "tier"] == "2군" and out.at["a", "best_tier"] == "1군"
+    roads = merge("data/screen/school_roads.csv", "key,roads,names\nk1,0,\n", "key,roads,names\nk2,1,x로\n")
+    assert "k1" in roads and "k2" in roads
