@@ -61,7 +61,7 @@ class Applyhome:
         return self._get("getAPTLttotPblancMdl", {"cond[HOUSE_MANAGE_NO::EQ]": house_no})
 
 
-def fill(api: Applyhome, path: Path, since: str = "2017-01-01", per_run: int = 400, log=print) -> pd.DataFrame:
+def fill(api: Applyhome, path: Path, since: str = "2017-01-01", per_run: int = 400, log=print, deadline: float | None = None) -> pd.DataFrame:
     """공고 목록을 받고, 아직 주택형을 안 받은 공고를 per_run 개까지 이어서 받아 path 에 누적."""
     have = pd.read_csv(path, dtype=str, encoding="utf-8-sig").fillna("") if path.exists() else pd.DataFrame(columns=COLS)
     done = set(have["house_no"])
@@ -76,7 +76,11 @@ def fill(api: Applyhome, path: Path, since: str = "2017-01-01", per_run: int = 4
     todo = [n for n in ns if str(n.get("HOUSE_MANAGE_NO")) not in done][:per_run]
     log(f"분양가: 공고 {len(ns)}건 중 {len(done)}건 보유, 이번 {len(todo)}건 조회")
     new, errs = [], 0
+    import time as _t
     for n in todo:
+        if deadline and _t.time() > deadline:
+            log(f"분양가: 시간 예산 소진 -> 다음 실행에 이어서 ({len(new)}행 받음)")
+            break
         hn = str(n.get("HOUSE_MANAGE_NO"))
         try:
             ms = api.models(hn)

@@ -375,11 +375,13 @@ def tiers_refresh(ctx: Ctx) -> dict:
     t = TI.compute(cand, cfg, bd)
     try:   # 청약홈 분양가: 신축 단지의 분양가 대비 시세
         import json as _json
+        import time as _t
         from . import bunyang as BY
         bf = d / "bunyang.csv"
         bun = None
         if os.environ.get("DATA_GO_KR_KEY"):
-            bun = BY.fill(BY.Applyhome(need("DATA_GO_KR_KEY")), bf, per_run=int(cfg["tiers"].get("bunyang_per_run", 400)))
+            bun = BY.fill(BY.Applyhome(need("DATA_GO_KR_KEY")), bf, per_run=int(cfg["tiers"].get("bunyang_per_run", 400)),
+                          deadline=_t.time() + float(cfg["tiers"].get("bunyang_budget_s", 180)))
         elif bf.exists():
             bun = pd.read_csv(bf, dtype=str, encoding="utf-8-sig").fillna("")
         recent = t[pd.to_numeric(t["build_year"], errors="coerce") >= 2016]
