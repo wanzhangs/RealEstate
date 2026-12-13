@@ -50,6 +50,16 @@ jobs:
         run: |
           set -o pipefail
           python -m aptscreen daily 2>&1 | tee run.log
+      - name: 재개발 업사이드 (지난 계산 실패·7일 경과 시에만)
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          VWORLD_KEY: ${{ secrets.VWORLD_KEY }}
+          KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
+          PYTHONUNBUFFERED: "1"
+        run: python -m aptscreen redev-value --if-stale && python -m aptscreen report
       - name: 실패 원인 기록 (실행 기록에서 바로 보이게)
         if: failure()
         run: |

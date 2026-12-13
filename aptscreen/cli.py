@@ -290,6 +290,17 @@ def tiers_refresh(ctx: Ctx) -> dict:
 
 def cmd_redev_value(ctx: Ctx, a):
     from . import redev_value as RV
+    if getattr(a, "if_stale", False):   # 일일 실행: 지난 계산이 실패했거나 7일 지났을 때만
+        import json as _j
+        sp = Path(ctx.cfg["paths"]["data"]) / "redev_value" / "status.json"
+        try:
+            old = _j.loads(sp.read_text(encoding="utf-8"))
+            age = (pd.Timestamp(TR.today()) - pd.Timestamp(old.get("date", "2000-01-01"))).days
+            if old.get("ok") and age < 7:
+                print(f"재개발 업사이드: 최근 계산({old.get('date')}) 유효 -> 생략")
+                return
+        except (OSError, ValueError):
+            pass
     import json as _json
     import traceback
     out = Path(ctx.cfg["paths"]["data"]) / "redev_value"
@@ -518,7 +529,8 @@ def main(argv=None):
     w.add_argument("--no-rent", action="store_true", help="전월세 API 활용신청 전이면 매매만")
     w.add_argument("--replace", action="store_true", help="init: 관심 단지 목록을 새 후보로 교체")
     sub.add_parser("tiers", help="후보군 등급 계산 + 이력 누적")
-    sub.add_parser("redev-value", help="재개발 구역 업사이드 추정 (빌라 실거래·공시지가)")
+    rv = sub.add_parser("redev-value", help="재개발 구역 업사이드 추정 (빌라 실거래·공시지가)")
+    rv.add_argument("--if-stale", action="store_true", help="지난 계산이 실패했거나 7일 지났을 때만")
     r = sub.add_parser("report", help="지표 계산 + docs/index.html")
     r.add_argument("--out", default="docs/index.html")
     dly = sub.add_parser("daily", help="Actions 매일 실행: update + report")
