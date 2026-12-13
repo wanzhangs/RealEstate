@@ -143,3 +143,12 @@ def test_land_unit_prices():
     umd, sgg = land_unit_prices(rows)
     assert umd[("11440", "망원동")] == 15_000_000          # 15억/100㎡ = 1,500만원/㎡
     assert "11440" not in sgg                               # 시군구는 5건 이상일 때만
+
+
+def test_write_screen_all(tmp_path):
+    from aptscreen.cli import write_screen_all
+    cfg = {"paths": {"data": str(tmp_path)}}
+    master = pd.DataFrame([{"name": "약수하이츠", "sgg": "11140", "umd": "신당동", "households": 2282, "fail": "low_liquidity", "x": 1}])
+    write_screen_all(cfg, master)
+    out = pd.read_csv(tmp_path / "screen" / "screen_all.csv")
+    assert out.loc[0, "fail"] == "low_liquidity" and "x" not in out.columns

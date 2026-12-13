@@ -561,11 +561,33 @@ def cmd_doctor(ctx: Ctx, a):
 
 
 # ------------------------------------------------------------------ 출력
+def write_screen_all(cfg: dict, master: pd.DataFrame) -> None:
+    """탈락 사유 조회용 (리포트 '빠진 단지 찾기'). 수집 지역 전체 단지, 핵심 열만 data/screen/screen_all.csv."""
+    keep = [c for c in ("name", "sgg_name", "sgg", "umd", "jibun", "households", "build_year", "n_trades", "active_ratio",
+                        "turnover_annual", "liq_pct", "dist_center_km", "sam_score", "school_name", "school_m", "walk_m",
+                        "station_name", "bus_stop", "fail") if c in master.columns]
+    m = master[keep].copy()
+    if "sgg_name" not in m.columns and "sgg" in m.columns:
+        try:
+            sg = pd.read_csv(Path(cfg["paths"]["data"]) / "sigungu.csv", dtype={"code": str}, encoding="utf-8-sig")
+            m.insert(1, "sgg_name", m["sgg"].astype(str).map(dict(zip(sg["code"], sg["name"]))))
+        except OSError:
+            pass
+    for c in ("active_ratio", "turnover_annual", "liq_pct", "dist_center_km", "sam_score"):
+        if c in m.columns:
+            m[c] = pd.to_numeric(m[c], errors="coerce").round(3)
+    sd = Path(cfg["paths"]["data"]) / "screen"
+    sd.mkdir(parents=True, exist_ok=True)
+    m.to_csv(sd / "screen_all.csv", index=False, encoding="utf-8-sig")
+    print(f"탈락 사유 자료: data/screen/screen_all.csv {len(m):,}곳")
+
+
 def write_outputs(cfg: dict, master: pd.DataFrame, ranked: pd.DataFrame, funnel, shuttle_loaded: int):
     out = Path(cfg["paths"]["output"])
     out.mkdir(exist_ok=True)
     master.to_csv(out / "all_complexes.csv", index=False, encoding="utf-8-sig")
     ranked.to_csv(out / "candidates.csv", index=False, encoding="utf-8-sig")
+    write_screen_all(cfg, master)
     n = cfg["top_n"]
     L = ["# 관심 단지 후보", ""]
     if shuttle_loaded == 0:
