@@ -152,3 +152,49 @@ def test_write_screen_all(tmp_path):
     write_screen_all(cfg, master)
     out = pd.read_csv(tmp_path / "screen" / "screen_all.csv")
     assert out.loc[0, "fail"] == "low_liquidity" and "x" not in out.columns
+
+
+# ------------------------------------------------------------------ 환금성 등급 · 분양가
+def test_liq_grade_bands():
+    from aptscreen import tiers as TI
+    cfg = {"liquidity": {"grade_cuts": [0.85, 0.70, 0.50]}}
+    assert [TI.liq_grade(v, cfg) for v in (0.9, 0.85, 0.75, 0.6, 0.5, 0.49, float("nan"))] == [1, 1, 2, 3, 3, 4, 4]
+
+
+def test_bunyang_parse_match_and_fill(tmp_path):
+    import json
+    import pandas as pd
+    from aptscreen import bunyang as BY
+    assert BY.area_of("084.9800A") == 84.98 and BY.area_of("059.9900") == 59.99
+    assert BY.norm_name("힐스테이트 광교(2단지)") == BY.norm_name("힐스테이트광교아파트")
+
+    class R:
+        def __init__(self, j, code=200): self.j, self.status_code = j, code
+        def json(self): return self.j
+        def raise_for_status(self): pass
+
+    class S:
+        def __init__(self): self.calls = []
+        def get(self, url, params=None, timeout=None):
+            self.calls.append(params)
+            assert "serviceKey" in params
+            if url.endswith("Detail"):
+                d = [{"HOUSE_MANAGE_NO": "2020000001", "HOUSE_NM": "힐스테이트광교", "HSSPLY_ADRES": "경기도 수원시 영통구 이의동 1",
+                      "RCRIT_PBLANC_DE": "2020-05-01", "MVN_PREARNGE_YM": "202301"}] if params["cond[SUBSCRPT_AREA_CODE_NM::EQ]"] == "경기" else []
+                return R({"data": d, "matchCount": len(d)})
+            return R({"data": [{"HOUSE_TY": "084.9800A", "SUPLY_HSHLDCO": "100", "LTTOT_TOP_AMOUNT": "65000"}], "matchCount": 1})
+
+    api = BY.Applyhome("k", session=S())
+    f = tmp_path / "bunyang.csv"
+    b = BY.fill(api, f, log=lambda *_: None)
+    assert len(b) == 1 and f.exists()
+    b2 = BY.fill(api, f, log=lambda *_: None)          # 이미 받은 공고는 다시 안 받음
+    assert len(b2) == 1 and sum(1 for c in api.s.calls if "cond[HOUSE_MANAGE_NO::EQ]" in c) == 1
+    cand = pd.DataFrame([{"lot_id": "L1", "name": "힐스테이트광교", "sgg_name": "경기도 수원시 영통구"},
+                         {"lot_id": "L2", "name": "다른단지", "sgg_name": "경기도 수원시 영통구"}])
+    m = BY.match(cand, b2)
+    assert list(m) == ["L1"] and m["L1"][0]["top_amount"] == 65000 and m["L1"][0]["area_m2"] == 84.98
+
+    class Deny(S):
+        def get(self, url, params=None, timeout=None): return R({}, 401)
+    assert len(BY.fill(BY.Applyhome("k", session=Deny()), f, log=lambda *_: None)) == 1   # 권한 없음 -> 보유분 유지

@@ -120,20 +120,21 @@ def test_full_pipeline(cfg):
     cx["households"] = cx["apt_seq"].map({f"41590-{i}": 1500 for i in range(1, 8)})
     master, ranked, funnel = P.run_screen(cfg, trades, kakao, shuttle, sg, WP, complexes=cx, log=lambda *_: None)
 
-    assert list(ranked["name"]) == ["A단지", "E단지-셔틀완화"], ranked[["name", "score"]]
+    assert list(ranked["name"]) == ["A단지", "G단지-신축", "E단지-셔틀완화"], ranked[["name", "score"]]   # 신축은 입주 후 거래로 평가(신축 트랙)
+    assert ranked.set_index("name").at["G단지-신축", "liq_track"] == "신축"
     fails = dict(zip(master["name"], master["fail"]))
     assert fails["B단지-거래적음"] == "few_trades"
     assert fails["C단지"] == "no_elementary_school"
     assert fails["D단지-먼곳"] == "outside_radius_no_shuttle"
     assert fails["F단지-역없음"] == "station_and_bus_too_far"
-    assert fails["G단지-신축"].startswith("built_after")
+    assert fails["G단지-신축"] is None          # 신축 트랙으로 통과
     a = ranked.iloc[0]
     assert a["school_tier"] == "inside" and a["region_rule"] == "radius"
     assert a["samsung_m"] < 800 and a["hynix_m"] < 800   # 하이닉스 근접 가산
-    e = ranked.iloc[1]
+    e = ranked.set_index("name").loc["E단지-셔틀완화"]
     assert e["region_rule"] == "shuttle_relaxed" and e["dist_dsr_km"] > 30
     assert a["score"] > e["score"]
-    assert funnel[0][1] == 7 and funnel[-1][1] == 2
+    assert funnel[0][1] == 7 and funnel[-1][1] == 3
 
 
 def test_hynix_bonus_and_required_shuttle(cfg):
@@ -161,7 +162,7 @@ def test_walk_quota_falls_back_to_estimate(cfg):
 
 
 def test_liquidity_percentile_and_unknown_households(cfg):
-    c = json.loads(json.dumps(cfg)); c["liquidity"]["min_percentile"] = 50
+    c = json.loads(json.dumps(cfg)); c["liquidity"]["out_below"] = 0.5
     rows = []
     for i, n in enumerate([1, 2, 3, 4, 5, 6], 1):
         rows += mk_trades(f"41590-{i}", f"단지{i}", "반송동", str(i), n)
@@ -170,8 +171,9 @@ def test_liquidity_percentile_and_unknown_households(cfg):
     cx["households"] = 1000.0
     cx.loc[cx["apt_seq"] == "41590-6", "households"] = np.nan   # 세대수 모름 -> 거래건수 순위로 대체
     P.liquidity_stage(cx, c)
-    ok = set(cx.loc[cx["fail"].isna(), "name"])
-    assert "단지6" in ok and "단지1" not in ok  # 거래 많은 쪽만 통과
+    ung = dict(zip(cx["name"], cx["liq_ungraded"]))
+    assert not ung["단지6"] and ung["단지1"]   # 거래 적은 쪽은 탈락이 아니라 등급외
+    assert cx.loc[cx["name"] == "단지1", "fail"].isna().all() or cx.loc[cx["name"] == "단지1", "fail"].iloc[0] == "few_trades"
     assert cx.loc[cx["name"] == "단지6", "hh_known"].iloc[0] == False  # noqa: E712
 
 

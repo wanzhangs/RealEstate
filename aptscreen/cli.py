@@ -178,6 +178,12 @@ def _budget(cfg) -> float:
     return _t.time() + float(os.environ.get("FILL_BUDGET_S") or cfg["tiers"].get("fill_budget_s", 360))
 
 
+def _graded(cand: pd.DataFrame) -> pd.Series:
+    """외부 조회(OSM·버스) 대상: 환금성 등급외가 아닌 단지만 (조회 한도를 후보군에 먼저 씀)."""
+    u = cand["liq_ungraded"].astype(str).isin(["True", "true", "1"]) if "liq_ungraded" in cand else pd.Series(False, index=cand.index)
+    return ~u
+
+
 def _fill_school_roads(cand: pd.DataFrame, d: Path, cfg: dict, kv=None) -> pd.DataFrame:
     """단지->초등학교 큰길 횡단 판정을 data/screen/school_roads.csv 에 누적 (실행마다 최대 osm_per_run 곳씩)."""
     import json as _json
@@ -191,7 +197,7 @@ def _fill_school_roads(cand: pd.DataFrame, d: Path, cfg: dict, kv=None) -> pd.Da
         have = pd.concat([have, pd.DataFrame({"key": pre["_key"], "roads": pre["school_roads"].astype(int).astype(str),
                                               "names": pre["school_road_names"].fillna("")})], ignore_index=True)
     known = set(have["key"])
-    todo = cand[cand["school_x"].notna() & ~cand["_key"].isin(known)].head(int(cfg["tiers"].get("osm_per_run", 400)))
+    todo = cand[_graded(cand) & cand["school_x"].notna() & ~cand["_key"].isin(known)].head(int(cfg["tiers"].get("osm_per_run", 400)))
     osm, new = Overpass(kv, pause=float(cfg["tiers"].get("osm_pause", 1.0))), []
     import time as _t
     dl = _budget(cfg)
@@ -235,7 +241,7 @@ def _fill_bus(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
                                                   "bus_stop_m": pre["bus_stop_m"].fillna(""), "bus_routes": pre["bus_routes"].fillna(""),
                                                   "bus_targets": pre["bus_targets"].fillna("")})], ignore_index=True)
     near = cand["walk_m"] <= cfg["tiers"]["station_m"][0]
-    todo = cand[~near & ~cand["lot_id_"].isin(set(have["lot_id"]))]
+    todo = cand[_graded(cand) & ~near & ~cand["lot_id_"].isin(set(have["lot_id"]))]
     gb, new, msg, errs = ctx.gbus(), [], "", 0
     if gb is not None and len(todo):
         B = cfg.get("bus") or {}
@@ -290,7 +296,7 @@ def _fill_geo(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
     have = pd.read_csv(f, dtype={"lot_id": str}, encoding="utf-8-sig") if f.exists() else pd.DataFrame(columns=cols)
     cand["lot_id_"] = [lot_id(str(s), u, str(j)) for s, u, j in zip(cand["sgg"], cand["umd"], cand["jibun"])]
     kakao_ok = bool(os.environ.get("KAKAO_REST_KEY"))
-    todo = cand[~cand["lot_id_"].isin(set(have["lot_id"].astype(str)))].head(int(cfg["tiers"].get("geo_per_run", 300)))
+    todo = cand[_graded(cand) & ~cand["lot_id_"].isin(set(have["lot_id"].astype(str)))].head(int(cfg["tiers"].get("geo_per_run", 300)))
     new, err, fails, vb = [], "", 0, None
     if kakao_ok and len(todo):
         vb, kk = OSMBldg(ctx.kv), ctx.kakao()
@@ -367,6 +373,22 @@ def tiers_refresh(ctx: Ctx) -> dict:
     fb = Path(cfg["paths"]["data"]) / "building.csv"
     bd = pd.read_csv(fb, dtype={"lot_id": str}, encoding="utf-8-sig") if fb.exists() else None
     t = TI.compute(cand, cfg, bd)
+    try:   # 청약홈 분양가: 신축 단지의 분양가 대비 시세
+        import json as _json
+        from . import bunyang as BY
+        bf = d / "bunyang.csv"
+        bun = None
+        if os.environ.get("DATA_GO_KR_KEY"):
+            bun = BY.fill(BY.Applyhome(need("DATA_GO_KR_KEY")), bf, per_run=int(cfg["tiers"].get("bunyang_per_run", 400)))
+        elif bf.exists():
+            bun = pd.read_csv(bf, dtype=str, encoding="utf-8-sig").fillna("")
+        recent = t[pd.to_numeric(t["build_year"], errors="coerce") >= 2016]
+        mm = BY.match(recent, bun)
+        t["bunyang"] = t["lot_id"].astype(str).map(lambda k: _json.dumps(mm[k], ensure_ascii=False) if k in mm else "")
+        print(f"분양가 매칭: {len(mm)}/{len(recent)}곳 (2016년 이후 준공)")
+    except Exception as e:  # noqa: BLE001
+        from .util import redact
+        print(f"분양가 생략: {redact(e)}")
     d.mkdir(parents=True, exist_ok=True)
     t[[c for c in TI.TIER_COLS if c in t.columns]].to_csv(d / "tiers.csv", index=False, encoding="utf-8-sig")
     h = TI.update_history(d / "candidates_history.csv", t, TR.today())

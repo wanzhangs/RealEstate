@@ -576,9 +576,12 @@ function gsortApply(tb){const st=GSORT[tb.id||'_'];if(!st)return;const body=tb.t
 document.addEventListener('click',ev=>{const th=ev.target.closest('thead th');if(!th||th.dataset.k)return;const tb=th.closest('table');if(!tb||!tb.tBodies[0])return;
  const i=[...th.parentNode.cells].indexOf(th),key=tb.id||'_',st=GSORT[key];GSORT[key]={i,asc:st&&st.i===i?!st.asc:false};gsortApply(tb)});
 
-const TIER_ORDER=['1군','2군','3군','재개발','제외(세대수)','이력'];let TSEL='1군';
+const TIER_ORDER=['1군','2군','3군','등급외(환금성)','재개발','제외(세대수)','이력'];let TSEL='1군';
 const TORD={'1군':1,'2군':2,'3군':3};
-const GN=['g_school','g_station','g_hh','g_shuttle','g_dsr','g_core'],GL=['학교','역·버스','세대','셔틀','회사','핵심지'];
+const GN=['g_liq','g_school','g_station','g_hh','g_shuttle','g_dsr','g_core'],GL=['환금성','학교','역·버스','세대','셔틀','회사','핵심지'];
+function ymAgo(ym){if(!ym)return null;const s=String(ym).replace('-','');const n=new Date();return (n.getFullYear()-+s.slice(0,4))*12+(n.getMonth()+1-+s.slice(4,6))}
+function bunOf(r,t){if(!r.bunyang||!t)return null;let B;try{B=JSON.parse(r.bunyang)}catch(e){return null}const b=B.filter(x=>Math.abs(x.area_m2-t.area_type)<=1.5).sort((a,c)=>Math.abs(a.area_m2-t.area_type)-Math.abs(c.area_m2-t.area_type))[0];return b||null}
+function liqTip(r){const p=v=>v==null?'–':'상위 '+Math.max(1,Math.round((1-v)*100))+'%';return `같은 시군구 안 순위 · ${r.liq_track==='신축'?'입주 13~36개월':'하락기(22.1~23.6)'} ${p(r.liq_a)} · 최근 12개월 ${p(r.liq_b)} → 좋은 쪽 적용`}
 const RZ_=(D.redev||{}).zones||{};const LOCB={'장소검색':'','동 중심':' <span class="muted" title="구역 좌표가 없어 법정동 중심으로 근사">(위치 근사)</span>'};
 function gb(v){return v==null||v===''?'<span class="g gx">-</span>':`<span class="g g${v-1}">${v}</span>`}
 function mainT(l){return l?(l.types||[]).find(t=>t.is_main)||(l.types||[])[0]:null}
@@ -591,16 +594,18 @@ function tRow(r){const l=LOTS[r.lot_id],t=mainT(l),pp=ppOf(t),rm=l?REGPP[l.regio
   dd:l&&l.c&&l.c.max_drawdown_pct!=null?l.c.max_drawdown_pct/100:null,rdSelf:sz_,nearN}}
 let POPD={};
 const COLHELP=`<b>열 설명</b> <span class="muted">(등급 1 최상 ~ 4 최하)</span><br>
-<b>합계</b> 6개 등급의 합. 6이 최상, 24가 최하<br>
+<b>합계</b> 7개 등급의 합. 7이 최상, 28이 최하<br>
+<b>환금성</b> 같은 시군구 단지끼리 회전율(거래÷세대수) 순위. 하락기(22.1~23.6)·최근 12개월 중 좋은 쪽 · 상위 15% 1 · 30% 2 · 50% 3 · 하위 절반은 <b>등급외</b> 탭. 신축(2022년 이후 준공)은 입주 첫 12개월(입주장)을 빼고 13~36개월 거래로 신축끼리 비교, 입주 18개월 미만은 관찰(제외). 셀에 마우스를 올리면 순위<br>
 <b>학교</b> 큰길 안 건너고 300m 이내 1 · 길 하나 건넘 2 · 600m 이내 3 · 그 밖 4<br>
 <b>역·버스</b> 역 도보 800m 1 · 1,200m 2 · 1,600m 3 · 그 밖 4. 강남·시청 직행 광역/M버스 정류장은 정류장 도보 등급+1과 비교해 좋은 쪽<br>
 <b>세대</b> 800+ 1 · 700+ 2 · 500+ 3 (500 미만·미확인은 제외 탭)<br>
 <b>셔틀</b> 단지 800m 안 삼성(화성·DSR행) 셔틀 운행 많음 1 · 보통 2 · 적음 3 · 없음 4<br>
 <b>회사</b> DSR 직선 10/20/30km 이내 1/2/3 · 그 밖 4 &nbsp; <b>핵심지</b> 시청·강남·판교 중 가장 가까운 곳, 기준 동일<br>
 <b>평형</b> 전용면적(㎡), 같은 단지라도 평형마다 한 행 · <b>매매 중위</b> 그 평형 최근 3개월 실거래 중위 (2건 미만이면 6개월)<br><b>최근 거래일 / 최근 거래가</b> 그 평형의 가장 최근 매매 계약일과 금액<br>
+<b>분양 ±%</b> 매매 중위 옆 작은 글씨 = 청약홈 분양가(그 주택형 최고 공급금액) 대비 현재 시세 (2016년 이후 준공, 단지명·시군구로 매칭)<br>
 <b>평당가(전용)</b> 매매 중위 ÷ 전용평. 공급면적 기준보다 25~30% 높게 나옴<br>
 <b>지역 대비</b> 같은 시군구 대표 평형 평당가 중위 대비. 음수(파랑) = 더 쌈<br>
-<b>전세가율</b> 최근 6개월 전세 중위 ÷ 매매 중위 &nbsp; <b>전년비</b> 1년 전 대비 매매 중위 변화<br>
+<b>전세가율</b> 최근 6개월 전세 중위 ÷ 매매 중위 · <span class="main-t">입주장</span> = 입주 24개월 이내라 전세가 눌려 있을 수 있음 &nbsp; <b>전년비</b> 1년 전 대비 매매 중위 변화<br>
 <b>하락기 낙폭</b> 2021~23년 고점 대비 최대 하락률 (작을수록 방어력)<br>
 <b>재개발</b> 단지가 정비구역 안이면 단계, 아니면 반경 안 조합설립 이후 구역 수 · (위치 근사) = 구역 좌표를 법정동 중심으로 대신함<br>
 <b>역</b> 역 이름·도보 거리, 괄호 = 단지 안 동별 거리 범위(등급은 중간 동) &nbsp; <b>광역버스</b> 정류장 거리·도착지, 누르면 노선<br>
@@ -627,7 +632,7 @@ function drawTiers(){const T=D.tiers||[];const H=D.hist||[];const cnt={};T.forEa
  $('#tierChips').innerHTML=TIER_ORDER.map(k=>`<button class="tchip ${k===TSEL?'on':''}" data-k="${k}">${k} ${cnt[k]||0}</button>`).join('')+` <button class="tchip" onclick="pop(event,'help')">ⓘ 열 설명</button> <span class="muted" style="font-size:12px">표시 <b id="ttblN"></b>행(평형)</span>`;
  $$('#tierChips .tchip[data-k]').forEach(b=>b.onclick=()=>{TSEL=b.dataset.k;delete GSORT.ttbl;drawTiers()});
  const c=D.tcfg||{};const sm=(c.station_m||[800,1200,1600]);const th_=$('#ttbl thead'),tb=$('#ttbl tbody');POPD={help:COLHELP};
- $('#tierNote').innerHTML=`등급 1(최상)~4(최하) · 합계 = 6개 등급의 합(6이 최상, 낮을수록 좋음) · 1군: 모든 항목 ${c.tier1_max_grade??2} 이하 · 2군: 4 없음, 3이 ${c.tier2_max_threes??2}개 이하 · 역: 도보 ${sm.join('/')}m = 1/2/3, 강남·시청 직행 광역버스 정류장은 그 도보 등급+1 · 학교: 큰길 안 건너고 ${(c.school_m||[300])[0]}m 이내 = 1, 길 하나 건넘 = 2 · 머리글 아래 칸에 숫자를 넣으면 그 값 <b>이하</b>로 걸러요 (매매 9 = 9억 이하, 평형 60 = 60㎡ 이하, 세대수 800 = 800세대 이하). 글자는 포함 검색 · 같은 단지의 다른 평형은 별도 행`;
+ $('#tierNote').innerHTML=`등급 1(최상)~4(최하) · 합계 = 7개 등급의 합(7이 최상, 낮을수록 좋음) · 환금성: 같은 시군구 회전율 순위 상위 15/30/50% = 1/2/3, 하위 절반은 등급외 · 1군: 모든 항목 ${c.tier1_max_grade??2} 이하 · 2군: 4 없음, 3이 ${c.tier2_max_threes??2}개 이하 · 역: 도보 ${sm.join('/')}m = 1/2/3, 강남·시청 직행 광역버스 정류장은 그 도보 등급+1 · 학교: 큰길 안 건너고 ${(c.school_m||[300])[0]}m 이내 = 1, 길 하나 건넘 = 2 · 머리글 아래 칸에 숫자를 넣으면 그 값 <b>이하</b>로 걸러요 (매매 9 = 9억 이하, 평형 60 = 60㎡ 이하, 세대수 800 = 800세대 이하). 글자는 포함 검색 · 같은 단지의 다른 평형은 별도 행`;
  if(TSEL==='이력'){th_.innerHTML='<tr>'+th('단지',{l:1})+th('지역',{l:1})+th('현재',{l:1})+th('상태',{l:1})+th('최고',{l:1})+th('처음 발견',{l:1})+th('마지막 확인',{l:1})+th('등급 변화',{l:1})+'</tr>';
   tb.innerHTML=[...H].sort((a,b)=>(a.status>b.status?1:-1)||(a.tier>b.tier?1:-1)).map(h=>`<tr><td class="l">${h.name}</td><td class="l">${(h.sgg_name||'').replace('경기도 ','')} ${h.umd}</td><td class="l">${h.tier}</td><td class="l" style="color:${h.status==='충족'?'#16a34a':'#dc2626'}">${h.status}</td><td class="l">${h.best_tier}</td><td class="l">${h.first_seen}</td><td class="l">${h.last_seen}</td><td class="l muted">${h.tier_log}</td></tr>`).join('');
   filterRow($('#ttbl'),'hist');gsortApply($('#ttbl'));$('#dongBox').style.display='none';return}
@@ -636,7 +641,7 @@ function drawTiers(){const T=D.tiers||[];const H=D.hist||[];const cnt={};T.forEa
   tb.innerHTML=R.map(z=>`<tr><td class="l"><b>${z.zone}</b><br><span class="muted">${z.sigungu||''}${z.near_km!=null?' · 관심단지 '+z.near_km+'km':''}</span></td><td class="l">${z.src}</td><td class="l">${z.stage||'?'}</td><td>${z.years??''}</td><td>${z.n||0}</td><td>${eok(z.price_med)}</td><td>${z.land_ar_med?z.land_ar_med.toFixed(0)+'㎡':''}</td><td>${eok(z.jongjeon_med)}</td><td>${eok(z.new84)}</td><td>${eok(z.burden_med)}</td><td><b>${pc(z.ratio_med)}</b></td><td class="muted">${pc(z.ratio_lo)} / ${pc(z.ratio_hi)}</td><td>${pc(z.annual_med)}</td><td>${z.land_won_m2_med?Math.round(z.land_won_m2_med/1e4).toLocaleString()+'만/㎡':'–'}</td><td class="l muted">${z.cash_risk>0?'⚠ 기준일 이후 거래 '+z.cash_risk+'건(현금청산 위험) ':''}${z.base_date?'':'권리산정기준일 확인 필요'}</td></tr>`).join('')||'<tr><td class="l muted" colspan="15">아직 계산 전 (연립다세대 실거래 API 승인 반영 후 일일 실행에서 자동 계산)</td></tr>';
   $('#tierNote').innerHTML='종전자산 = 대지지분 × 같은 동 대지 실거래 단가 × k(0.75/0.85/0.95) + 건물 잔존가치 · 조합원가 = 인근 신축84 시세 × (0.85/0.80/0.75) · 업사이드 = 신축 시세 − (매수가 + 분담금 + 취득세 + 금리×잔여기간) · 보수/기준/낙관. 구역 경계 대신 중심 반경 300m 근사 · 공시지가(브이월드)는 자동 수집 서버(해외)에서 막혀 토지 실거래로 대체';
   filterRow($('#ttbl'),'rv');gsortApply($('#ttbl'));$('#dongBox').style.display='none';return}
- th_.innerHTML='<tr>'+th('순위')+th('단지',{l:1,ph:'이름'})+th('지역',{l:1,ph:'수지'})+th('합계',{ph:'9',title:'6개 등급의 합. 6이 최상'})+GL.map(g=>th(g,{ph:'2'})).join('')
+ th_.innerHTML='<tr>'+th('순위')+th('단지',{l:1,ph:'이름'})+th('지역',{l:1,ph:'수지'})+th('합계',{ph:'10',title:'7개 등급의 합. 7이 최상'})+GL.map(g=>th(g,{ph:'2'})).join('')
   +th('매매 중위',{unit:'억',ph:'9',title:'그 평형 최근 3개월 실거래 중위'})+th('평형',{ph:'85',title:'전용㎡. 같은 단지라도 평형마다 한 행'})+th('최근 거래일',{l:1,title:'그 평형의 가장 최근 매매 계약일'})+th('최근 거래가',{unit:'억',ph:'9'})+th('평당가<br>(전용, 만원)',{ph:'4000',title:'매매 중위 ÷ 전용평(전용㎡÷3.3058). 흔히 말하는 공급면적 기준 평당가보다 25~30% 높게 나옴'})
   +th('지역 대비',{ph:'0',title:'같은 시군구 대표 평형 평당가(전용) 중위 대비. 음수 = 더 쌈'})+th('전세가율',{ph:'70'})+th('전년비')+th('하락기 낙폭',{title:'2021~22 고점 이후 최대 하락률'})
   +th('재개발',{l:1,title:'본 단지가 정비구역 안이면 단계, 아니면 반경 안 조합설립 이후 구역 수'})+th('세대수',{ph:'800',title:'많을수록 좋음 · 같은 등급 합이면 세대 많은 단지가 위'})+th('연식',{ph:'20'})+th('역',{l:1})+th('광역버스',{l:1})+th('초등학교',{l:1})+th('약점',{l:1})+'</tr>';
@@ -648,10 +653,10 @@ function drawTiers(){const T=D.tiers||[];const H=D.hist||[];const cnt={};T.forEa
    sch=`${r.school_name.replace('초등학교','초')} ${Math.round(r.school_eff??r.school_m)}m${rng(r.geo_sc_min,r.geo_sc_max)}${cross?` <a href="#" onclick="pop(event,'s${id}');return false">⚠건넘</a>`:r.school_roads===0?' <span class="muted">✓</span>':''}`}
   let rdc='';if(x.rdSelf){rdc=`<b>본 단지</b> ${x.rdSelf.group||x.rdSelf.stage||''}${LOCB[x.rdSelf.loc_src]||''}`}else if(x.nearN){rdc=`<span class="muted">근처 ${x.nearN}곳</span>`}
   const st=r.station_name?`${r.station_name.replace(/ \S+선$/,'')} ${we?Math.round(we)+'m':''}${rng(r.geo_st_min,r.geo_st_max)}`:'';
-  return `<tr ${l?`onclick="if(!event.target.closest('a'))goTrend('${id}')" style="cursor:pointer"`:''}><td>${r.tier_rank}</td><td class="l"><b>${r.name}</b></td><td class="l">${(r.sgg_name||'').replace('경기도 ','')} ${r.umd}</td><td><b>${r.l1??''}</b></td>${GN.map(g=>`<td>${gb(r[g])}</td>`).join('')}
-  <td>${eok(x.price)}</td><td>${t?Math.round(t.area_type)+(t.is_main?'<span class="main-t">대표</span>':''):''}</td><td class="l muted">${t&&t.last_sale_date||''}</td><td>${t&&t.last_sale_price?eok(t.last_sale_price):'–'}</td><td>${x.pp?Math.round(x.pp).toLocaleString()+'만':'–'}</td>
-  <td class="${x.vs==null?'':x.vs<0?'dn':'up'}">${x.vs==null?'–':(x.vs*100).toFixed(0)+'%'}</td><td><b>${x.ratio==null?'–':(x.ratio*100).toFixed(0)+'%'}</b></td><td class="${cl(x.yoy)}">${pct(x.yoy)}</td><td class="muted">${x.dd==null?'–':(x.dd*100).toFixed(0)+'%'}</td>
-  <td class="l">${rdc}</td><td>${r.hh?Math.round(r.hh):''}</td><td>${l&&l.age!=null?l.age+'년':''}</td><td class="l">${st}</td><td class="l">${bus}</td><td class="l">${sch}</td><td class="l muted">${r.weak||''}</td></tr>`}).join('')||'<tr><td class="l muted" colspan="27">해당 단지 없음</td></tr>';
+  return `<tr ${l?`onclick="if(!event.target.closest('a'))goTrend('${id}')" style="cursor:pointer"`:''}><td>${r.tier_rank}</td><td class="l"><b>${r.name}</b>${r.liq_track==='신축'?' <span class="main-t" title="2022년 이후 준공: 입주 후 거래로 평가">신축</span>':''}</td><td class="l">${(r.sgg_name||'').replace('경기도 ','')} ${r.umd}</td><td><b>${r.l1??''}</b></td>${GN.map(g=>`<td${g==='g_liq'?` title="${liqTip(r)}"`:''}>${gb(r[g])}</td>`).join('')}
+  <td>${eok(x.price)}${(b=>b&&x.price?` <span class="${x.price>=b.top_amount?'up':'dn'}" title="청약홈 분양가(최고) ${eok(b.top_amount)} · 공고 ${b.pblanc_de}" style="font-size:11px">분양 ${x.price>=b.top_amount?'+':''}${((x.price/b.top_amount-1)*100).toFixed(0)}%</span>`:'')(bunOf(r,t))}</td><td>${t?Math.round(t.area_type)+(t.is_main?'<span class="main-t">대표</span>':''):''}</td><td class="l muted">${t&&t.last_sale_date||''}</td><td>${t&&t.last_sale_price?eok(t.last_sale_price):'–'}</td><td>${x.pp?Math.round(x.pp).toLocaleString()+'만':'–'}</td>
+  <td class="${x.vs==null?'':x.vs<0?'dn':'up'}">${x.vs==null?'–':(x.vs*100).toFixed(0)+'%'}</td><td><b>${x.ratio==null?'–':(x.ratio*100).toFixed(0)+'%'}</b>${(a=>r.liq_track==='신축'&&a!=null&&a<=24?' <span class="main-t" title="입주 24개월 이내: 입주장 전세 물량으로 전세가가 낮게 나올 수 있음">입주장</span>':'')(ymAgo(r.first_ym))}</td><td class="${cl(x.yoy)}">${pct(x.yoy)}</td><td class="muted">${x.dd==null?'–':(x.dd*100).toFixed(0)+'%'}</td>
+  <td class="l">${rdc}</td><td>${r.hh?Math.round(r.hh):''}</td><td>${l&&l.age!=null?l.age+'년':''}</td><td class="l">${st}</td><td class="l">${bus}</td><td class="l">${sch}</td><td class="l muted">${r.weak||''}</td></tr>`}).join('')||'<tr><td class="l muted" colspan="28">해당 단지 없음</td></tr>';
  filterRow($('#ttbl'),'t');gsortApply($('#ttbl'));drawDongSum(T.map(tRow))}
 function drawDongSum(X){$('#dongBox').style.display='';const G={};X.forEach(x=>{if(!TORD[x.r.tier])return;const k=(x.r.sgg_name||'').replace('경기도 ','')+' '+x.r.umd;(G[k]=G[k]||[]).push(x)});
  const rows=Object.entries(G).map(([k,xs])=>{const pps=xs.map(x=>x.pp).filter(v=>v);const c=n=>xs.filter(x=>x.r.tier===n).length;

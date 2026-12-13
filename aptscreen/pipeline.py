@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .util import QuotaExceeded, haversine_m, norm_ym, ym_range
+from .util import QuotaExceeded, current_ym, haversine_m, norm_ym, shift_ym, ym_range
 
 TRADE_COLS = ["sgg", "ym", "apt_seq", "apt_name", "umd", "jibun", "road", "build_year", "area",
               "price", "date", "floor", "dong", "cancelled", "direct"]
@@ -250,6 +250,24 @@ def build_complexes(trades: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     meta["active_months"] = g["ym"].nunique().reindex(meta.index).fillna(0).astype(int)
     y0 = w[w["ym"].str[:4] == ds[:4]].groupby("apt_seq").size()
     meta[f"n_trades_{ds[:4]}"] = y0.reindex(meta.index).fillna(0).astype(int)
+    # 최근 12개월(지난달까지) 거래 — 하락기 이후 살아난 거래(호재) 반영용
+    now = current_ym()
+    rs, re_ = shift_ym(now, -12), shift_ym(now, -1)
+    meta["first_ym"] = v.groupby("apt_seq")["ym"].min().reindex(meta.index)      # 첫 실거래 ≈ 입주 시점 (분양권은 별도 API라 미포함)
+    lo = meta["first_ym"].map(lambda f: max(rs, shift_ym(f, 12)) if isinstance(f, str) else rs)   # 입주 후 12개월(입주장)은 제외
+    vv = v.merge(lo.rename("lo"), left_on="apt_seq", right_index=True)
+    r = vv[(vv["ym"] >= vv["lo"]) & (vv["ym"] <= re_)]
+    gr = r.groupby("apt_seq")
+    meta["n_recent"] = gr.size().reindex(meta.index).fillna(0).astype(int)
+    meta["active_recent"] = gr["ym"].nunique().reindex(meta.index).fillna(0).astype(int)
+    meta["recent_months"] = lo.map(lambda x: len(ym_range(x, re_)) if x <= re_ else 0)
+    # 신축 트랙: 입주 13~36개월 거래 (입주장 제외)
+    pl = meta["first_ym"].map(lambda f: shift_ym(f, 12) if isinstance(f, str) else None)
+    ph = meta["first_ym"].map(lambda f: min(shift_ym(f, 35), re_) if isinstance(f, str) else None)
+    pv = v.merge(pd.DataFrame({"pl": pl, "ph": ph}), left_on="apt_seq", right_index=True)
+    pw = pv[(pv["ym"] >= pv["pl"]) & (pv["ym"] <= pv["ph"])]
+    meta["n_post"] = pw.groupby("apt_seq").size().reindex(meta.index).fillna(0).astype(int)
+    meta["post_months"] = [len(ym_range(a, b)) if isinstance(a, str) and isinstance(b, str) and a <= b else 0 for a, b in zip(pl, ph)]
     meta["households"] = np.nan
     meta["fail"] = None
     meta.attrs["window_months"] = months
@@ -264,8 +282,9 @@ def attach_households(cx: pd.DataFrame, cfg: dict, kapt=None, data_dir="data", l
     if reb is not None:
         maxby = int(norm_ym(cfg["downturn"]["start"])[:4]) - 1
         months = cx.attrs.get("window_months") or 18
-        pre = cx[(cx["n_trades"] >= floor) & (cx["build_year"] <= maxby)
-                 & (cx["active_months"] / months >= cfg["liquidity"]["min_active_month_ratio"])]
+        rec = cx["n_recent"] if "n_recent" in cx else 0
+        post = cx["n_post"] if "n_post" in cx else 0
+        pre = cx[((cx["n_trades"] >= floor) & (cx["build_year"] <= maxby)) | (rec >= 6) | ((cx["build_year"] > maxby) & (post >= 6))]
         log(f"  세대수 조회 대상 {len(pre)}개 단지 (동 단위 조회)")
         got = 0
         for n, (i, r) in enumerate(pre.iterrows(), 1):
@@ -283,7 +302,7 @@ def attach_households(cx: pd.DataFrame, cfg: dict, kapt=None, data_dir="data", l
                 log(f"  세대수 조회 {n}/{len(pre)} (매칭 {got})")
         log(f"  한국부동산원 세대수 매칭 {got}/{len(pre)}")
     if kapt is not None and cfg["kapt"]["enabled"]:
-        pre = cx[cx["n_trades"] >= floor]
+        pre = cx[(cx["n_trades"] >= floor) | ((cx["n_recent"] if "n_recent" in cx else 0) >= 6)]
         for sgg, grp in pre.groupby("sgg"):
             recs = grp[["apt_seq", "name", "umd"]].to_dict("records")
             try:
@@ -308,29 +327,67 @@ def _fail(df: pd.DataFrame, passed: pd.Series, reason: str) -> None:
     df.loc[bad, "fail"] = reason
 
 
+def _peer_pct(df: pd.DataFrame, val: pd.Series, mask: pd.Series, min_peers: int) -> pd.Series:
+    """mask 안에서 같은 시군구끼리 val 순위(0~1, 높을수록 활발). 시군구 표본이 min_peers 미만이면 전체 순위."""
+    out = pd.Series(np.nan, index=df.index)
+    m = mask & val.notna()
+    if not m.any():
+        return out
+    out[m] = val[m].groupby(df.loc[m, "sgg"]).rank(pct=True)
+    small = m & df.loc[m, "sgg"].map(df.loc[m, "sgg"].value_counts()).reindex(df.index).fillna(0).lt(min_peers)
+    if small.any():
+        out[small] = val[m].rank(pct=True)[small]
+    out[m & (val <= 0)] = 0.0          # 거래 0건은 순위를 주지 않음 (동률 평균 순위로 통과하는 것 방지)
+    return out
+
+
 def liquidity_stage(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """환금성(거래활발도). 같은 시군구 안 순위로 공정 비교, 두 창 중 좋은 쪽 인정, 기준 미달은 명확히 OUT.
+
+    A = 하락기 회전율(구축) / 입주 13~36개월 회전율(신축 트랙)   B = 최근 12개월 회전율(입주 12개월 제외)
+    환금성 = max(A 순위, B 순위)   ※ 세대수 미확인이면 거래 건수 순위로 대신
+    OUT(데이터 문제만): 500세대 미만 · 거래 표본 부족(하락기 8건·최근 6건 모두 미만) · 신축 입주 18개월 미만(관찰)
+    순위가 낮은 단지는 탈락시키지 않고 '등급외'로 표시 (liq_ungraded) — 외부 조회는 뒤로 미룸
+    """
     L = cfg["liquidity"]
     months = df.attrs.get("window_months") or len(ym_range(norm_ym(cfg["downturn"]["start"]), norm_ym(cfg["downturn"]["end"])))
     maxby = int(norm_ym(cfg["downturn"]["start"])[:4]) - 1
-    df["turnover_annual"] = df["n_trades"] / df["households"] / (months / 12)
+    hh = df["households"]
+    yr = lambda n, m: n / hh / (m / 12)  # noqa: E731
+    df["turnover_annual"] = yr(df["n_trades"], months)
     df["active_ratio"] = df["active_months"] / months
-
-    base = (df["build_year"] <= maxby) & (df["households"].isna() | (df["households"] >= L["min_households"]))
-    known = base & df["households"].notna()
-    unknown = base & df["households"].isna()
-    df["liq_pct"] = np.nan
-    if known.any():
-        df.loc[known, "liq_pct"] = df.loc[known, "turnover_annual"].rank(pct=True)
-    if unknown.any() and L["keep_unknown_households"]:
-        ranks = df.loc[base, "n_trades"].rank(pct=True)
-        df.loc[unknown, "liq_pct"] = ranks.reindex(df.index[unknown])
+    for c in ("n_recent", "active_recent", "recent_months", "n_post", "post_months"):
+        if c not in df:
+            df[c] = 0
+    rm = df["recent_months"].replace(0, np.nan)
+    df["turnover_recent"] = yr(df["n_recent"], rm)
+    df["active_recent_ratio"] = df["active_recent"] / rm
+    df["turnover_post"] = yr(df["n_post"], df["post_months"].replace(0, np.nan))
+    new = df["build_year"] > maxby
+    df["liq_track"] = np.where(new, "신축", "하락기")
+    base = df["households"].isna() | (df["households"] >= L["min_households"])
+    mp = int(L.get("min_peers", 5))
+    # A: 구축=하락기, 신축=입주 후 (신축끼리 비교). 세대수 미확인이면 거래 건수로
+    a_val = pd.Series(np.where(new, df["turnover_post"], df["turnover_annual"]), index=df.index)
+    a_cnt = pd.Series(np.where(new, df["n_post"], df["n_trades"]), index=df.index).astype(float)
+    a_old = _peer_pct(df, a_val.where(df["households"].notna(), np.nan), base & ~new, mp)
+    a_new = _peer_pct(df, a_val.where(df["households"].notna(), np.nan), base & new, mp)
+    unk = df["households"].isna()
+    a_unk = (_peer_pct(df, a_cnt, base & ~new, mp).fillna(_peer_pct(df, a_cnt, base & new, mp))).where(unk)   # 세대수 모르면 거래 건수 순위
+    df["liq_a"] = a_old.fillna(a_new).fillna(a_unk)
+    b_k = _peer_pct(df, df["turnover_recent"].where(~unk, np.nan), base, mp)
+    b_u = _peer_pct(df, df["n_recent"].astype(float), base, mp).where(unk)
+    df["liq_b"] = b_k.fillna(b_u)
+    df["liq_score"] = df[["liq_a", "liq_b"]].max(axis=1)
+    df["liq_pct"] = df["liq_score"]          # 예전 열 이름 호환 (리포트·탈락 사유)
     df["hh_known"] = df["households"].notna()
 
-    _fail(df, df["build_year"] <= maxby, f"built_after_{maxby}")
+    since = df["first_ym"].map(lambda f: len(ym_range(f, current_ym())) - 1 if isinstance(f, str) else 0) if "first_ym" in df else 0
     _fail(df, df["households"].isna() | (df["households"] >= L["min_households"]), "small_households")
-    _fail(df, df["n_trades"] >= L["min_trades_window"], "few_trades")
-    _fail(df, df["active_ratio"] >= L["min_active_month_ratio"], "few_active_months")
-    _fail(df, df["liq_pct"].notna() & (df["liq_pct"] >= L["min_percentile"] / 100), "low_liquidity")
+    _fail(df, ~new | (pd.Series(since, index=df.index) >= int(L.get("new_min_months", 18))), "new_observing")
+    a_n = pd.Series(np.where(new, df["n_post"], df["n_trades"]), index=df.index)
+    _fail(df, (a_n >= L["min_trades_window"]) | (df["n_recent"] >= int(L.get("min_trades_recent", 6))), "few_trades")
+    df["liq_ungraded"] = df["liq_score"].isna() | (df["liq_score"] < L["out_below"])   # 시군구 하위 절반 = 등급외 (탈락 아님, 표에는 남김)
     return df
 
 
@@ -470,7 +527,8 @@ def bus_stage(df: pd.DataFrame, gbus, cfg: dict, log=print) -> pd.DataFrame:
     import requests as _rq
     from .gbus import direct_bus
     tg = [a for a in anchors_xy(cfg, None) if a["name"] in B.get("targets", ["강남역", "시청역"])]
-    need = df.index[df["fail"].isna() & ~(df["walk_m"] <= cfg["tiers"]["station_m"][0])]
+    ung = df["liq_ungraded"].fillna(False).astype(bool) if "liq_ungraded" in df else False
+    need = df.index[df["fail"].isna() & ~(df["walk_m"] <= cfg["tiers"]["station_m"][0]) & ~ung]   # 환금성 등급외는 버스 조회 생략(한도 절약)
     log(f"  광역버스 확인 대상 {len(need)}곳")
     df.loc[df.index.difference(need), "bus_checked"] = True
     errs = 0
