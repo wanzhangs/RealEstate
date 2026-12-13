@@ -172,6 +172,12 @@ def cmd_watch(ctx: Ctx, a):
         print(f"{a.action}: 새 매매 {ns}건, 새 전월세 {nr}건")
 
 
+def _budget(cfg) -> float:
+    """누적 판정 단계마다 쓸 시간(초). 일일 실행 40분 제한 안에 끝나게. 환경변수 FILL_BUDGET_S 로 덮어씀."""
+    import time as _t
+    return _t.time() + float(os.environ.get("FILL_BUDGET_S") or cfg["tiers"].get("fill_budget_s", 360))
+
+
 def _fill_school_roads(cand: pd.DataFrame, d: Path, cfg: dict, kv=None) -> pd.DataFrame:
     """단지->초등학교 큰길 횡단 판정을 data/screen/school_roads.csv 에 누적 (실행마다 최대 osm_per_run 곳씩)."""
     import json as _json
@@ -187,8 +193,10 @@ def _fill_school_roads(cand: pd.DataFrame, d: Path, cfg: dict, kv=None) -> pd.Da
     known = set(have["key"])
     todo = cand[cand["school_x"].notna() & ~cand["_key"].isin(known)].head(int(cfg["tiers"].get("osm_per_run", 400)))
     osm, new = Overpass(kv, pause=float(cfg["tiers"].get("osm_pause", 1.0))), []
+    import time as _t
+    dl = _budget(cfg)
     for _, r in todo.iterrows():
-        if not osm.ok:
+        if not osm.ok or _t.time() > dl:
             break
         x = osm.roads_between((r["y"], r["x"]), (r["school_y"], r["school_x"]))
         if x is not None:
@@ -232,7 +240,12 @@ def _fill_bus(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
     if gb is not None and len(todo):
         B = cfg.get("bus") or {}
         tg = [a for a in anchors_xy(cfg, None) if a["name"] in B.get("targets", ["강남역", "시청역"])]
+        import time as _t
+        dl = _budget(cfg)
         for _, r in todo.iterrows():
+            if _t.time() > dl:
+                msg = "시간 예산 소진(다음 실행에서 이어서)"
+                break
             try:
                 b = direct_bus(gb, float(r["y"]), float(r["x"]), tg, B)
                 errs = 0
@@ -282,7 +295,11 @@ def _fill_geo(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
     if key and kakao_ok and len(todo):
         vb, kk = VWorldBldg(key, ctx.kv, os.environ.get("VWORLD_DOMAIN", "https://wanzhangs.github.io")), ctx.kakao()
         names = dict(zip(*[pd.read_csv(Path(cfg["paths"]["data"]) / "sigungu.csv", dtype={"code": str}, encoding="utf-8-sig")[c] for c in ("code", "name")]))
+        import time as _t
+        dl = _budget(cfg)
         for _, r in todo.iterrows():
+            if _t.time() > dl:
+                break
             try:
                 g = kk.geocode(f"{names.get(str(r['sgg']), '')} {r['umd']} {r['jibun']}")
                 pn = _pnu(g.get("b_code", ""), str(r["jibun"])) if g else None

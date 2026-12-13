@@ -67,6 +67,8 @@ jobs:
         run: python -m aptscreen redev-value
       - name: 후보군 등급 + 이력 누적
         if: ${{ !cancelled() && steps.watch.outcome == 'success' }}
+        env:
+          FILL_BUDGET_S: "1500"          # 주간 재선정은 여유가 있어 판정 단계마다 25분
         run: python -m aptscreen tiers
       - name: 리포트
         if: ${{ !cancelled() && steps.watch.outcome == 'success' }}
