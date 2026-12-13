@@ -1,1 +1,1 @@
-{"date": "2026-12-13", "done": 0, "known": 0, "total": 915, "fails": 15, "last_error": "502 Server Error: Bad Gateway for url: https://api.vworld.kr/req/data?service=data&request=GetFeature&data=LT_C_SPBD&key=***"}
+{"date": "2026-12-13", "done": 0, "known": 0, "total": 915, "fails": 15, "last_error": "('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))", "sample_keys": []}
