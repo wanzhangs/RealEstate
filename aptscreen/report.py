@@ -316,11 +316,12 @@ tbody tr:hover{background:#f9fafb}tr.first td{border-top:2px solid #d0d5dd}.up{c
 .score{font-size:18px;font-weight:700;color:#b54708;float:right}
 .sbar{display:inline-flex;height:9px;border-radius:3px;overflow:hidden;vertical-align:middle;background:#eef0f3}.sbar i{display:block;height:100%}
 .rlg{font-size:11px;color:var(--sub)}.rlg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 8px;vertical-align:-1px}
-.tip{position:absolute;pointer-events:none;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 3px 10px rgba(0,0,0,.15);z-index:20;white-space:nowrap}.hov{stroke:#667085;stroke-dasharray:3 3}
+.tip{position:fixed;pointer-events:none;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 3px 10px rgba(0,0,0,.15);z-index:20;white-space:nowrap}.hov{stroke:#667085;stroke-dasharray:3 3}
 .card{position:relative}.mapbtn{float:right;border:1px solid var(--line);background:#fff;border-radius:12px;padding:2px 10px;font-size:12px;cursor:pointer;color:var(--acc)}.mapbtn:hover{background:#eef4ff}.dd{color:var(--down,#1d4ed8)}
 .fbar{display:flex;gap:10px;align-items:center;padding:6px 16px 0;font-size:12px}.ftog{border:1px solid var(--line);background:#fff;border-radius:12px;padding:3px 12px;font-size:12px;cursor:pointer;color:var(--acc)}
 .filters.hide{display:none}
-nav{overflow-x:auto;white-space:nowrap}nav button{white-space:nowrap;flex:0 0 auto}
+nav{overflow-x:auto;white-space:nowrap;position:sticky;top:0;z-index:30;background:var(--bg,#f6f7f9);padding-bottom:0}
+#totop{position:fixed;right:18px;bottom:18px;z-index:40;border:1px solid var(--line);background:#fff;border-radius:20px;padding:8px 13px;font:inherit;font-size:12.5px;box-shadow:0 3px 10px rgba(0,0,0,.12);cursor:pointer;display:none}nav button{white-space:nowrap;flex:0 0 auto}
 @media(max-width:760px){.mapbar{font-size:11px}#map{height:70vh}}
 .rdb{font-size:10px;color:#fff;border-radius:6px;padding:0 5px;white-space:nowrap}.pop .rdx{font-size:12px;margin-top:6px;border-top:1px dashed var(--line);padding-top:5px}
 .dong-top{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-bottom:14px}
@@ -352,6 +353,7 @@ nav{overflow-x:auto;white-space:nowrap}nav button{white-space:nowrap;flex:0 0 au
  <details id="dongBox" open style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">동네별 요약 <span class="muted" style="font-weight:400;font-size:12px">— 1·2·3군 단지 수와 시세. 동네를 누르면 위 표가 그 동네로 걸러짐</span></summary>
  <div class="scroll" style="max-height:50vh;margin-top:6px"><table id="dsum"></table></div></details>
  <div class="rlg" id="rlg" style="margin-top:10px"></div></div>
+<button id="totop" onclick="window.scrollTo(0,0)">▲ 맨 위로</button>
 <div id="pop" style="display:none;position:absolute;z-index:50;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:9px 11px;font-size:12.5px;max-width:560px;line-height:1.6"></div>
 <div class="tab" id="t-map"><div class="mapbar">색상 <select id="colorBy"><option value="tier">후보군</option><option value="ratio">전세가율</option><option value="price">매매가</option><option value="pp">평당가</option><option value="yoy">전년비</option></select>
  <span id="lgd"></span><span>원 크기 = 세대수 · 노란 굵은 테두리 = 1군 · 점선 원 = 기준점 반경(<span id="ringName"></span>) · 보라 영역 = 셔틀 생활권 · ■ = 정비구역(색 = 단계)</span></div><div id="map"></div></div>
@@ -533,7 +535,7 @@ document.addEventListener('mousemove',ev=>{const sv=ev.target.closest&&ev.target
  const hx=M.x0+(M.x1-M.x0)*i/(n-1);const h=sv.querySelector('.hov');h.setAttribute('x1',hx);h.setAttribute('x2',hx);h.style.display='';
  const r=M.s[i]&&M.j[i]?M.j[i]/M.s[i]:(M.s3[i]&&M.j3[i]?M.j3[i]/M.s3[i]:null);
  TIP.innerHTML=`<b>${M.m[i]}</b><br>매매 중위 <b>${eok(M.s[i])}</b> <span class="muted">(${M.sn[i]}건 · 3개월 ${eok(M.s3[i])})</span><br>전세 중위 <b>${eok(M.j[i])}</b> <span class="muted">(${M.jn[i]}건 · 3개월 ${eok(M.j3[i])})</span><br>전세가율 <b>${pct(r,false)}</b>${M.s[i]&&M.j[i]?'':' <span class="muted">(3개월 기준)</span>'}`;
- TIP.style.display='';TIP.style.left=(ev.pageX+14)+'px';TIP.style.top=(ev.pageY+12)+'px'});
+ TIP.style.display='';const tw=TIP.offsetWidth,thh=TIP.offsetHeight;let tx=ev.clientX+14,ty=ev.clientY+12;if(tx+tw>innerWidth-8)tx=ev.clientX-tw-14;if(ty+thh>innerHeight-8)ty=ev.clientY-thh-12;TIP.style.left=Math.max(4,tx)+'px';TIP.style.top=Math.max(4,ty)+'px'});
 function goMap(id){const e=LAST.find(x=>x.l.id===id);if(!e||e.l.lat==null)return;tab('map');setTimeout(()=>{ML&&ML.focus&&ML.focus(id,e.l);window.scrollTo({top:0,behavior:'smooth'})},120)}
 function goTrend(id){tab('trend');setTimeout(()=>{const c=document.getElementById('c-'+id);if(c){c.scrollIntoView({behavior:'smooth',block:'center'});c.style.outline='2px solid var(--acc)';setTimeout(()=>c.style.outline='',1500)}},50)}
 // ---------- 신규
@@ -653,7 +655,7 @@ function drawDongSum(X){$('#dongBox').style.display='';const G={};X.forEach(x=>{
  const tb=$('#dsum');tb.innerHTML='<thead><tr>'+th('동네',{l:1,ph:'영통'})+th('1군')+th('2군')+th('3군')+th('매매 중위',{unit:'억'})+th('평당가 범위(전용, 만원)',{nf:1})+th('전세가율 중위')+th('전년비 중위')+'</tr></thead><tbody>'+rows.join('')+'</tbody>';
  if(!GSORT.dsum)GSORT.dsum={i:1,asc:false};filterRow(tb,'d');gsortApply(tb)}
 function dongPick(umd){const inp=$('#ttbl thead tr.frow input[data-i="2"]');if(inp){inp.value=umd;inp.dispatchEvent(new Event('input'))}scrollTo({top:$('#ttbl').getBoundingClientRect().top+scrollY-80,behavior:'smooth'})}
-drawTiers();tab('tiers');
+drawTiers();tab('tiers');addEventListener('scroll',()=>{$('#totop').style.display=scrollY>600?'block':'none'},{passive:true});
 legend();$('#rlg').innerHTML='정비구역 단계: '+RORD.map(k=>`<i style="background:${RCOL[k]}"></i>${k}`).join('')+` · 단지 반경 ${(D.redev||{}).nearKm}km 안 구역(본 단지 포함, 위치 못 찾은 구역 제외)<br><b>정비구역 자료 기준</b>: ${((D.redev||{}).status||{}).at||'?'} 수집 · 원자료(지자체 도시정비사업 통합자료)는 갱신이 느려 실제 인허가 단계보다 늦을 수 있음 · 구역 위치는 구역명 장소검색 결과(경계 아님), <span class="muted">(위치 근사)</span> = 법정동 중심으로 배치한 구역으로 '본 단지 재건축' 판정에서 제외`;
 const start=()=>{initMap();render();if(!ML)$('#map').innerHTML='<div class="nochart">지도 라이브러리를 불러오지 못했습니다 (인터넷 연결 필요)</div>'};
 if(D.kakaoKey&&window.kakao&&kakao.maps&&kakao.maps.load)kakao.maps.load(start);else start();
