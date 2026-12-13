@@ -1,1 +1,1 @@
-{"date": "2026-12-13", "todo": 400, "done": 389, "calls": 87, "known": 389, "total": 718, "stopped": false, "last_error": "overpass.private.coffee: Expecting value: line 1 column 1 (char 0)"}
+{"date": "2026-12-13", "todo": 400, "done": 281, "calls": 28, "known": 699, "total": 915, "stopped": false, "last_error": "overpass.private.coffee: 504 Server Error: Gateway Timeout for url: https://overpass.private.coffee/api/interpreter"}
