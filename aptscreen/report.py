@@ -321,7 +321,7 @@ tbody tr:hover{background:#f9fafb}tr.first td{border-top:2px solid #d0d5dd}.up{c
 .fbar{display:flex;gap:10px;align-items:center;padding:6px 16px 0;font-size:12px}.ftog{border:1px solid var(--line);background:#fff;border-radius:12px;padding:3px 12px;font-size:12px;cursor:pointer;color:var(--acc)}
 .filters.hide{display:none}
 nav{overflow-x:auto;white-space:nowrap;position:sticky;top:0;z-index:30;background:var(--bg,#f6f7f9);padding-bottom:0}
-#totop{position:fixed;right:18px;bottom:18px;z-index:40;border:1px solid var(--line);background:#fff;border-radius:20px;padding:8px 13px;font:inherit;font-size:12.5px;box-shadow:0 3px 10px rgba(0,0,0,.12);cursor:pointer;display:none}nav button{white-space:nowrap;flex:0 0 auto}
+#totop{position:fixed;right:18px;bottom:18px;z-index:40;display:none;gap:4px;background:#fff;border:1px solid var(--line);border-radius:22px;padding:4px;box-shadow:0 3px 12px rgba(0,0,0,.15)}#totop button{border:0;background:#eef0f3;border-radius:18px;padding:6px 11px;font:inherit;font-size:12.5px;cursor:pointer}#totop button.on{background:var(--acc);color:#fff}nav button{white-space:nowrap;flex:0 0 auto}
 @media(max-width:760px){.mapbar{font-size:11px}#map{height:70vh}}
 .rdb{font-size:10px;color:#fff;border-radius:6px;padding:0 5px;white-space:nowrap}.pop .rdx{font-size:12px;margin-top:6px;border-top:1px dashed var(--line);padding-top:5px}
 .dong-top{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-bottom:14px}
@@ -353,7 +353,7 @@ nav{overflow-x:auto;white-space:nowrap;position:sticky;top:0;z-index:30;backgrou
  <details id="dongBox" open style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">동네별 요약 <span class="muted" style="font-weight:400;font-size:12px">— 1·2·3군 단지 수와 시세. 동네를 누르면 위 표가 그 동네로 걸러짐</span></summary>
  <div class="scroll" style="max-height:50vh;margin-top:6px"><table id="dsum"></table></div></details>
  <div class="rlg" id="rlg" style="margin-top:10px"></div></div>
-<button id="totop" onclick="window.scrollTo(0,0)">▲ 맨 위로</button>
+<div id="totop"><span id="minitabs"></span><button onclick="window.scrollTo(0,0)">▲ 맨 위로</button></div>
 <div id="pop" style="display:none;position:absolute;z-index:50;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:9px 11px;font-size:12.5px;max-width:560px;line-height:1.6"></div>
 <div class="tab" id="t-map"><div class="mapbar">색상 <select id="colorBy"><option value="tier">후보군</option><option value="ratio">전세가율</option><option value="price">매매가</option><option value="pp">평당가</option><option value="yoy">전년비</option></select>
  <span id="lgd"></span><span>원 크기 = 세대수 · 노란 굵은 테두리 = 1군 · 점선 원 = 기준점 반경(<span id="ringName"></span>) · 보라 영역 = 셔틀 생활권 · ■ = 정비구역(색 = 단계)</span></div><div id="map"></div></div>
@@ -420,7 +420,8 @@ function popup(e){const l=e.l;return `<div class="pop"><h4>${e.rec?'<span class=
  <a onclick="goTrend('${l.id}')">추이 보기 →</a></div>`}
 const SH_COLOR={'많음':'#7a5af8','보통':'#a48afb','적음':'#d9d6fe'};
 // --- Leaflet 구현
-const LeafletMap={init(){map=L.map('map');map.setView([37.42,127.05],10);
+const CAP_BOUNDS=[[36.95,126.55],[37.80,127.45]];// 수도권 (평택~의정부, 인천~광주·하남)
+const LeafletMap={init(){map=L.map('map',{zoomSnap:0.25});map.fitBounds(CAP_BOUNDS);
  const esri=n=>`https://server.arcgisonline.com/ArcGIS/rest/services/${n}/MapServer/tile/{z}/{y}/{x}`;
  const P=[['Esri 거리지도',esri('World_Street_Map'),'Tiles © Esri'],['Esri 회색지도',esri('Canvas/World_Light_Gray_Base'),'Tiles © Esri'],
   ['Esri 위성',esri('World_Imagery'),'Tiles © Esri'],['OpenStreetMap','https://tile.openstreetmap.org/{z}/{x}/{y}.png','© OpenStreetMap'],
@@ -445,11 +446,12 @@ const LeafletMap={init(){map=L.map('map');map.setView([37.42,127.05],10);
  clear(){this.g.clearLayers()},
  dot(e,r,fill){const l=e.l;const m=L.circleMarker([l.lat,l.lon],{radius:r,color:e.rec?'#f59e0b':'#1d2433',weight:e.rec?3:1,fillColor:fill,fillOpacity:.88}).bindPopup(popup(e),{maxWidth:460});
   m.bindTooltip((e.rec?'★ ':'')+l.name+' · '+eok((e.ts.find(t=>t.is_main)||e.ts[0]).sale_med));this.g.addLayer(m);(this.by=this.by||{})[l.id]=m},
+ fit(){map.invalidateSize();map.fitBounds(CAP_BOUNDS)},
  focus(id,l){map.setView([l.lat,l.lon],15);const m=(this.by||{})[id];if(m)m.openPopup()},
  resize(){map&&map.invalidateSize()}};
 // --- 카카오맵 구현
 const KakaoMap={init(){const K=kakao.maps;const c=new K.LatLng(37.42,127.05);
- map=new K.Map(document.getElementById('map'),{center:c,level:10});map.addControl(new K.ZoomControl(),K.ControlPosition.RIGHT);map.addControl(new K.MapTypeControl(),K.ControlPosition.TOPRIGHT);
+ map=new K.Map(document.getElementById('map'),{center:c,level:9});this.capital();map.addControl(new K.ZoomControl(),K.ControlPosition.RIGHT);map.addControl(new K.MapTypeControl(),K.ControlPosition.TOPRIGHT);
  const label=(ll,html)=>new K.CustomOverlay({position:ll,content:html,yAnchor:1.4,map});
  (D.shuttle||[]).forEach(p=>new K.Circle({map,center:new K.LatLng(p.lat,p.lon),radius:2200,strokeWeight:1,strokeColor:SH_COLOR[p.samsung]||'#ddd',fillColor:SH_COLOR[p.samsung]||'#ddd',fillOpacity:.18}));
  if(D.work.lat&&!(D.anchors||[]).some(a=>a.is_work)){const w=new K.LatLng(D.work.lat,D.work.lon);label(w,`<div class="klabel" style="color:#d92d20">★ ${D.work.name}</div>`)}
@@ -460,9 +462,11 @@ const KakaoMap={init(){const K=kakao.maps;const c=new K.LatLng(37.42,127.05);
  clear(){this.items.forEach(o=>o.setMap(null));this.items=[];this.pop.setMap(null)},
  dot(e,r,fill){const K=kakao.maps,l=e.l,ll=new K.LatLng(l.lat,l.lon);const d=document.createElement('div');
   d.className='kdot';d.style.cssText=`width:${2*r}px;height:${2*r}px;background:${fill};border:${e.rec?3:1}px solid ${e.rec?'#f59e0b':'#1d2433'}`;d.title=(e.rec?'★ ':'')+l.name;
-  d.onclick=ev=>{ev.stopPropagation();const p=document.createElement('div');p.className='kpop';p.innerHTML='<span class="kx">×</span>'+popup(e);p.querySelector('.kx').onclick=()=>this.pop.setMap(null);this.pop.setContent(p);this.pop.setPosition(ll);this.pop.setMap(map)};
+  d.onclick=ev=>{ev.stopPropagation();const p=document.createElement('div');p.className='kpop';p.innerHTML='<span class="kx">×</span>'+popup(e);p.querySelector('.kx').onclick=()=>this.pop.setMap(null);['mousedown','touchstart','click','dblclick'].forEach(t=>p.addEventListener(t,ev=>ev.stopPropagation()));this.pop.setContent(p);this.pop.setPosition(ll);this.pop.setMap(map)};
   const o=new K.CustomOverlay({position:ll,content:d,map});this.items.push(o);(this.by=this.by||{})[l.id]=()=>d.onclick({stopPropagation(){}})},
  focus(id,l){map.setCenter(new kakao.maps.LatLng(l.lat,l.lon));map.setLevel(4);const f=(this.by||{})[id];if(f)f()},
+ fit(){this.capital()},
+ capital(){const K=kakao.maps;map.setBounds(new K.LatLngBounds(new K.LatLng(CAP_BOUNDS[0][0],CAP_BOUNDS[0][1]),new K.LatLng(CAP_BOUNDS[1][0],CAP_BOUNDS[1][1])))},
  resize(){map&&map.relayout()}};
 function initMap(){if(map)return;if(D.kakaoKey&&window.kakao&&kakao.maps){ML=KakaoMap}else if(typeof L!=='undefined'){ML=LeafletMap}else return;ML.init()}
 function drawMap(F){if(!ML||!map)return;ML.clear();F.forEach(e=>{if(e.l.lat==null)return;ML.dot(e,4+Math.sqrt((e.l.hh||300)/100)*2.2,colorOf(rep(e),colorBy))})}
@@ -549,7 +553,7 @@ const TEXT_KEYS=new Set(['name','region','last','dong','seen','date','kind']);
 function sortable(sel,st,draw){$$(sel+' th[data-k]').forEach(th=>th.onclick=()=>{const k=th.dataset.k;st.asc=st.k===k?!st.asc:TEXT_KEYS.has(k);st.k=k;mark(sel,st);draw(LAST)});mark(sel,st)}
 function mark(sel,st){$$(sel+' th[data-k]').forEach(th=>{th.classList.toggle('asc',th.dataset.k===st.k&&st.asc);th.classList.toggle('desc',th.dataset.k===st.k&&!st.asc)})}
 function cmpBy(get,st){return (a,b)=>{let x=get(a),y=get(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;const c=typeof x==='string'?x.localeCompare(y,'ko'):x-y;return st.asc?c:-c}}
-function tab(t){const fh=t==='tiers';$('#filters').style.display=fh?'none':'';const ft=$('#ftog');if(ft)ft.style.display=fh?'none':'';const fs=$('#fsum');if(fs)fs.style.display=fh?'none':'';$$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));$$('.tab').forEach(x=>x.classList.toggle('on',x.id==='t-'+t));if(t==='map'){initMap();setTimeout(()=>{ML&&ML.resize();drawMap(LAST)},30)}}
+function tab(t){const fh=t==='tiers';$('#filters').style.display=fh?'none':'';const ft=$('#ftog');if(ft)ft.style.display=fh?'none':'';const fs=$('#fsum');if(fs)fs.style.display=fh?'none':'';$$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));$$('.tab').forEach(x=>x.classList.toggle('on',x.id==='t-'+t));if(t==='map'){initMap();setTimeout(()=>{ML&&ML.resize();if(ML&&!ML._shown){ML._shown=1;ML.fit&&ML.fit()}drawMap(LAST)},30)}}
 $$('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
 function fsum(){const on=$$('#filters input[type=number],#filters input#q,#filters select').filter(i=>i.value).length+($$('#tChips input:not(:checked)').length?1:0);$('#fsum').textContent=`${LAST.length}단지 · 적용 중인 필터 ${on}개`}
 (()=>{let hide;try{hide=localStorage.getItem('fHide')}catch(e){}if(hide==null)hide=innerWidth<760?'1':'0';const set=h=>{$('#filters').classList.toggle('hide',h);$('#ftog').textContent=h?'필터 펼치기 ▼':'필터 접기 ▲';try{localStorage.setItem('fHide',h?'1':'0')}catch(e){};setTimeout(()=>ML&&ML.resize(),50)};
@@ -655,7 +659,8 @@ function drawDongSum(X){$('#dongBox').style.display='';const G={};X.forEach(x=>{
  const tb=$('#dsum');tb.innerHTML='<thead><tr>'+th('동네',{l:1,ph:'영통'})+th('1군')+th('2군')+th('3군')+th('매매 중위',{unit:'억'})+th('평당가 범위(전용, 만원)',{nf:1})+th('전세가율 중위')+th('전년비 중위')+'</tr></thead><tbody>'+rows.join('')+'</tbody>';
  if(!GSORT.dsum)GSORT.dsum={i:1,asc:false};filterRow(tb,'d');gsortApply(tb)}
 function dongPick(umd){const inp=$('#ttbl thead tr.frow input[data-i="2"]');if(inp){inp.value=umd;inp.dispatchEvent(new Event('input'))}scrollTo({top:$('#ttbl').getBoundingClientRect().top+scrollY-80,behavior:'smooth'})}
-drawTiers();tab('tiers');addEventListener('scroll',()=>{$('#totop').style.display=scrollY>600?'block':'none'},{passive:true});
+drawTiers();tab('tiers');$('#minitabs').innerHTML=$$('nav button').map(b=>`<button data-t="${b.dataset.t}" onclick="tab('${b.dataset.t}');window.scrollTo(0,0)">${b.textContent}</button>`).join('');
+addEventListener('scroll',()=>{$('#totop').style.display=scrollY>600?'flex':'none';const on=($('nav button.on')||{}).dataset;$$('#minitabs button').forEach(b=>b.classList.toggle('on',on&&b.dataset.t===on.t))},{passive:true});
 legend();$('#rlg').innerHTML='정비구역 단계: '+RORD.map(k=>`<i style="background:${RCOL[k]}"></i>${k}`).join('')+` · 단지 반경 ${(D.redev||{}).nearKm}km 안 구역(본 단지 포함, 위치 못 찾은 구역 제외)<br><b>정비구역 자료 기준</b>: ${((D.redev||{}).status||{}).at||'?'} 수집 · 원자료(지자체 도시정비사업 통합자료)는 갱신이 느려 실제 인허가 단계보다 늦을 수 있음 · 구역 위치는 구역명 장소검색 결과(경계 아님), <span class="muted">(위치 근사)</span> = 법정동 중심으로 배치한 구역으로 '본 단지 재건축' 판정에서 제외`;
 const start=()=>{initMap();render();if(!ML)$('#map').innerHTML='<div class="nochart">지도 라이브러리를 불러오지 못했습니다 (인터넷 연결 필요)</div>'};
 if(D.kakaoKey&&window.kakao&&kakao.maps&&kakao.maps.load)kakao.maps.load(start);else start();
