@@ -90,3 +90,11 @@ def test_appendmerge_keeps_all_rows():
     assert out.at["a", "tier"] == "2군" and out.at["a", "best_tier"] == "1군"
     roads = merge("data/screen/school_roads.csv", "key,roads,names\nk1,0,\n", "key,roads,names\nk2,1,x로\n")
     assert "k1" in roads and "k2" in roads
+
+
+def test_bldggeo_spread():
+    from aptscreen.bldggeo import _centroid, spread
+    c = _centroid({"type": "Polygon", "coordinates": [[[127.0, 37.0], [127.001, 37.0], [127.001, 37.001], [127.0, 37.001]]]})
+    assert abs(c[0] - 37.0005) < 1e-6 and abs(c[1] - 127.0005) < 1e-6
+    s = spread((37.0, 127.0), [(37.0, 127.0), (37.0, 127.002), (37.0, 127.004)], (37.0, 127.01))
+    assert s["min"] < s["mid"] < s["max"] and abs(s["rep"] - s["max"]) < 1

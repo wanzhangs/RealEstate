@@ -263,6 +263,70 @@ def _fill_bus(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
     return cand.drop(columns="lot_id_")
 
 
+def _fill_geo(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
+    """단지 동별 위치(브이월드 건물)로 역·학교 거리 범위를 구해 data/screen/bldg_geo.csv 에 누적. 실행마다 geo_per_run 곳."""
+    import json as _json
+    import requests as _rq
+    from .bldggeo import VWorldBldg, spread
+    from .redev_value import pnu as _pnu
+    from .tracker import lot_id
+    from .util import redact
+    cfg = ctx.cfg
+    f = d / "bldg_geo.csv"
+    cols = ["lot_id", "n_dong", "st_min", "st_mid", "st_max", "st_rep", "sc_min", "sc_mid", "sc_max", "sc_rep", "walk_mid", "status"]
+    have = pd.read_csv(f, dtype={"lot_id": str}, encoding="utf-8-sig") if f.exists() else pd.DataFrame(columns=cols)
+    cand["lot_id_"] = [lot_id(str(s), u, str(j)) for s, u, j in zip(cand["sgg"], cand["umd"], cand["jibun"])]
+    key, kakao_ok = os.environ.get("VWORLD_KEY"), bool(os.environ.get("KAKAO_REST_KEY"))
+    todo = cand[~cand["lot_id_"].isin(set(have["lot_id"].astype(str)))].head(int(cfg["tiers"].get("geo_per_run", 300)))
+    new, err, fails = [], "", 0
+    if key and kakao_ok and len(todo):
+        vb, kk = VWorldBldg(key, ctx.kv, os.environ.get("VWORLD_DOMAIN", "https://wanzhangs.github.io")), ctx.kakao()
+        names = dict(zip(*[pd.read_csv(Path(cfg["paths"]["data"]) / "sigungu.csv", dtype={"code": str}, encoding="utf-8-sig")[c] for c in ("code", "name")]))
+        for _, r in todo.iterrows():
+            try:
+                g = kk.geocode(f"{names.get(str(r['sgg']), '')} {r['umd']} {r['jibun']}")
+                pn = _pnu(g.get("b_code", ""), str(r["jibun"])) if g else None
+                dongs = vb.buildings(pn) if pn else None
+                if dongs is None:
+                    fails += 1
+                    err = vb.err or "PNU 없음"
+                    if fails >= 15 and not new:
+                        break
+                    continue
+                rep = (float(r["y"]), float(r["x"]))
+                st = None
+                if isinstance(r.get("station_name"), str) and r["station_name"]:
+                    docs = kk.category("SW8", r["x"], r["y"], 2500)
+                    hit = next((x for x in docs if x.get("place_name") == r["station_name"]), docs[0] if docs else None)
+                    st = (float(hit["y"]), float(hit["x"])) if hit else None
+                sc = (float(r["school_y"]), float(r["school_x"])) if pd.notna(r.get("school_x")) else None
+                a, b = spread(rep, dongs, st) if st else None, spread(rep, dongs, sc) if sc else None
+                wm = r.get("walk_m")
+                walk_mid = (float(wm) * a["mid"] / a["rep"]) if a and pd.notna(wm) and a["rep"] > 30 else np.nan
+                new.append({"lot_id": r["lot_id_"], "n_dong": len(dongs),
+                            **{f"st_{k}": round(a[k]) if a else np.nan for k in ("min", "mid", "max", "rep")},
+                            **{f"sc_{k}": round(b[k]) if b else np.nan for k in ("min", "mid", "max", "rep")},
+                            "walk_mid": round(walk_mid) if walk_mid == walk_mid else np.nan, "status": "ok" if dongs else "건물 없음"})
+            except QuotaExceeded:
+                err = "일일 한도"
+                break
+            except (_rq.RequestException, ValueError, KeyError, TypeError) as e:
+                fails += 1
+                err = str(e)[:150]
+                if fails >= 15 and not new:
+                    break
+    if new:
+        have = pd.concat([have, pd.DataFrame(new)], ignore_index=True).drop_duplicates("lot_id", keep="last")
+        have.reindex(columns=cols).to_csv(f, index=False, encoding="utf-8-sig")
+    m = have.set_index(have["lot_id"].astype(str))
+    for c in cols[1:]:
+        cand["geo_" + c] = cand["lot_id_"].map(m[c]) if c in m else np.nan
+    (d / "diag_geo.json").write_text(redact(_json.dumps({"date": TR.today(), "done": len(new), "known": int(cand["geo_n_dong"].notna().sum()),
+                                                        "total": len(cand), "fails": fails, "last_error": err}, ensure_ascii=False)), encoding="utf-8")
+    print(f"동별 위치: 이번 {len(new)}곳, 누적 {int(cand['geo_n_dong'].notna().sum())}/{len(cand)}" + (f" (오류: {redact(err)})" if err else ""))
+    return cand.drop(columns="lot_id_")
+
+
 def tiers_refresh(ctx: Ctx) -> dict:
     """후보군 등급 계산 -> data/screen/tiers.csv, 이력은 candidates_history.csv 에 누적(삭제 없음)."""
     from . import tiers as TI
@@ -277,6 +341,11 @@ def tiers_refresh(ctx: Ctx) -> dict:
         cand = _fill_bus(cand, d, ctx)
     except Exception as e:  # noqa: BLE001
         print(f"광역버스 판정 생략: {e}")
+    try:
+        cand = _fill_geo(cand, d, ctx)
+    except Exception as e:  # noqa: BLE001
+        from .util import redact
+        print(f"동별 위치 생략: {redact(e)}")
     fb = Path(cfg["paths"]["data"]) / "building.csv"
     bd = pd.read_csv(fb, dtype={"lot_id": str}, encoding="utf-8-sig") if fb.exists() else None
     t = TI.compute(cand, cfg, bd)

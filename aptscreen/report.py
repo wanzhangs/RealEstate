@@ -284,7 +284,8 @@ button.reset{border:0;background:none;color:var(--acc);cursor:pointer;font:inher
 nav{display:flex;gap:4px;padding:12px 28px 0}nav button{border:1px solid var(--line);border-bottom:0;background:#eef0f3;padding:8px 16px;border-radius:9px 9px 0 0;cursor:pointer;font:inherit;color:var(--sub)}
 nav button.on{background:var(--card);color:var(--ink);font-weight:600}
 .g{display:inline-block;min-width:18px;padding:0 4px;border-radius:4px;font-size:11px;font-weight:600;text-align:center;color:#fff}.g0{background:#16a34a}.g1{background:#65a30d}.g2{background:#d97706}.g3{background:#dc2626}.gx{background:#98a2b3}
-.tchip{border:1px solid var(--line);border-radius:14px;padding:4px 11px;background:#fff;cursor:pointer;font:inherit;font-size:12.5px}.tchip.on{border-color:var(--acc);background:#eef4ff;color:var(--acc);font-weight:600}
+tr.frow td{padding:2px 3px;background:#fafbfc;position:sticky;top:31px;z-index:1}tr.frow input{width:100%;min-width:42px;box-sizing:border-box;font:inherit;font-size:11.5px;padding:2px 4px;border:1px solid var(--line);border-radius:4px}
+td.up{color:#dc2626}td.dn{color:#2563eb}.tchip{border:1px solid var(--line);border-radius:14px;padding:4px 11px;background:#fff;cursor:pointer;font:inherit;font-size:12.5px}.tchip.on{border-color:var(--acc);background:#eef4ff;color:var(--acc);font-weight:600}
 main{padding:0 28px 40px}.tab{display:none;background:var(--card);border:1px solid var(--line);border-radius:0 12px 12px 12px;padding:14px 16px}.tab.on{display:block}
 #map{height:68vh;border-radius:10px}.mapbar{display:flex;gap:16px;align-items:center;margin-bottom:8px;font-size:12px;color:var(--sub);flex-wrap:wrap}
 .legend-grad{display:inline-block;width:160px;height:10px;border-radius:5px;vertical-align:middle;margin:0 6px}
@@ -343,30 +344,23 @@ nav{overflow-x:auto;white-space:nowrap}nav button{white-space:nowrap;flex:0 0 au
  <button class="reset" id="reset">필터 초기화</button>
  <div class="count"><b id="nLots">0</b> 단지 · <b id="nTypes">0</b> 평형</div>
 </div>
-<nav><button data-t="tiers" class="on">후보군</button><button data-t="map">지도</button><button data-t="dong">동네·추천</button><button data-t="table">평형별 표</button><button data-t="trend">추이</button><button data-t="new">신규 거래</button></nav>
+<nav><button data-t="tiers" class="on">후보군</button><button data-t="map">지도</button><button data-t="table">평형별 표</button><button data-t="trend">추이</button><button data-t="new">신규 거래</button></nav>
 <main>
 <div class="tab on" id="t-tiers"><div class="mapbar" id="tierChips"></div>
  <div class="muted" id="tierNote" style="font-size:12px;margin-bottom:8px"></div>
- <div class="scroll"><table id="ttbl"><thead></thead><tbody></tbody></table></div></div>
+ <div class="scroll" style="max-height:72vh"><table id="ttbl"><thead></thead><tbody></tbody></table></div>
+ <details id="dongBox" open style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">동네별 요약 <span class="muted" style="font-weight:400;font-size:12px">— 1·2·3군 단지 수와 시세. 동네를 누르면 위 표가 그 동네로 걸러짐</span></summary>
+ <div class="scroll" style="max-height:50vh;margin-top:6px"><table id="dsum"></table></div></details>
+ <div class="rlg" id="rlg" style="margin-top:10px"></div></div>
+<div id="pop" style="display:none;position:absolute;z-index:50;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:9px 11px;font-size:12.5px;max-width:340px;line-height:1.6"></div>
 <div class="tab" id="t-map"><div class="mapbar">색상 <select id="colorBy"><option value="ratio">전세가율</option><option value="price">매매가</option><option value="pp">평당가</option><option value="yoy">전년비</option></select>
- <span id="lgd"></span><span>원 크기 = 세대수 · 노란 굵은 테두리 = 추천 · 점선 원 = 기준점 반경(<span id="ringName"></span>) · 보라 영역 = 셔틀 생활권 · ■ = 정비구역(색 = 단계)</span></div><div id="map"></div></div>
-<div class="tab" id="t-dong"><h3 style="margin:2px 0 8px;font-size:15px">추천 단지 <span class="muted" style="font-weight:400;font-size:12px">— 현재 필터 결과를 추천 점수(100점)로 정렬한 상위 10</span></h3>
- <div class="wpanel" id="wpanel"></div>
- <div class="dong-top" id="recs"></div>
- <div class="scroll"><table id="dtbl"><thead><tr><th class="l" data-k="dong">동네</th><th data-k="sc">동네점수</th><th data-k="n">단지</th><th data-k="sale">매매 중위</th><th data-k="pp">평당가 중위</th><th data-k="lo">평당가 범위</th><th data-k="ratio">전세가율 중위</th><th data-k="yoy">전년비 중위</th><th class="anc-th" data-k="a0"></th><th data-k="far">용적률 중위</th><th class="l" data-k="rdn">정비구역 (단계 비율·수)</th><th class="l" data-k="rec">동네 추천 단지</th><th data-k="rsale">추천 단지 매매</th></tr></thead><tbody></tbody></table></div>
- <div class="rlg" id="rlg"></div>
- <div class="note">평당가 = 대표 평형 매매 중위 ÷ 전용평(전용㎡ ÷ 3.3058). 공급면적 기준 평당가보다 약 25~30% 높게 나옵니다.<br>
- 추천 점수(100점) = 아래 9개 항목 점수(각 0~1)의 가중 평균 × 100. 가중치는 위 슬라이더로 바꿀 수 있고 이 브라우저에 저장됩니다.<br>
- · 거래활발: 하락기(2022.1~2023.6) 회전율 지역 내 백분위 · 역: 도보 400m 이내 만점, 800m 0.4 · 셔틀: 삼성 운행빈도(많음 1/보통 .7/적음 .3)×0.7 + 하이닉스 배정 0.3 · 학교: 단지 내 1, 인접 0.6 · 기준점 접근성: 기준점마다 첫 반경 안 1점, 반경 한 칸마다 1/n 감소(마지막 반경 밖 5km에서 0), 기준점 가중 평균(DSR 1.3, 나머지 1.0) → 여러 기준점에 가까울수록 높음<br>
- · 동네점수 = 동네 소속 단지 종합점수 상위 3곳 평균 · 평형점수 = 종합점수에서 가격매력·전세가율만 그 평형 기준으로 바꾼 값<br>
- · 가격매력: 같은 시군구 평당가 중위보다 25% 싸면 1, 같으면 0.5, 25% 비싸면 0 · 하락방어: 2021~23 최대 낙폭 0%면 1, -40%면 0 · 전세가율: 30%면 0, 80% 이상 1 · 정비사업(기본 가중치 0): 본 단지가 재건축 구역이면 그 진척도(예정 .1 · 구역지정 .2 · 추진위 .3 · 조합설립 .45 · 사업시행 .6 · 관리처분 .75 · 착공 .9 · 준공 1), 아니면 반경 안 조합설립 이후 구역 진척도를 거리로 깎아 더한 값 ÷ 2<br>
- · 가격·전세가율·평당가는 '추천 기준 평형'(기본 전용 59㎡ 이상 중 거래 최다 평형)으로 계산. 세대수를 확인할 수 없거나 500세대 미만으로 확인된 단지는 리포트에서 제외했습니다.</div></div>
+ <span id="lgd"></span><span>원 크기 = 세대수 · 노란 굵은 테두리 = 1군 · 점선 원 = 기준점 반경(<span id="ringName"></span>) · 보라 영역 = 셔틀 생활권 · ■ = 정비구역(색 = 단계)</span></div><div id="map"></div></div>
 <div class="tab" id="t-table"><div class="scroll"><table id="tbl"><thead><tr>
- <th class="l" data-k="name">단지</th><th class="l" data-k="region">위치</th><th data-k="t">전용면적</th><th data-k="rs">종합점수</th><th data-k="ts">평형점수</th><th data-k="sale">매매 중위</th><th data-k="pp">평당가</th><th data-k="sale_n_12m">12개월 매매</th>
+ <th class="l" data-k="name">단지</th><th class="l" data-k="region">위치</th><th data-k="t">전용면적</th><th data-k="rs">군</th><th data-k="ts">등급 합</th><th data-k="sale">매매 중위</th><th data-k="pp">평당가</th><th data-k="sale_n_12m">12개월 매매</th>
  <th data-k="yoy">전년비</th><th data-k="peak">21~22 고점비</th><th class="l" data-k="last">최근 매매</th><th data-k="jeonse">전세 중위</th><th data-k="ratio">전세가율</th>
  <th data-k="wolse">월세 (보증금/월)</th><th data-k="ask">호가</th><th data-k="nl">매물</th><th data-k="hh">세대</th><th data-k="build">준공 (연차)</th><th data-k="far">용적률</th><th data-k="walk">역 도보</th><th class="l" data-k="ck">반경 안 기준점 (km)</th><th class="l" data-k="rd">정비사업</th><th data-k="dist">직장 km</th></tr></thead><tbody></tbody></table></div>
  <div class="note">매매 중위 = 최근 3개월(2건 미만이면 6개월) · 전세 중위 = 최근 6개월 · 전세가율 = 전세 중위 ÷ 최근 6개월 매매 중위 · 거래 5건 이상인 평형만 · 평 = 전용면적 ÷ 3.3058 (공급 평형 아님) · 용적률·세대수 = 건축물대장 · 굵은 선 = 단지 구분, <span class="main-t">대표</span> = 매매 최다 평형</div></div>
-<div class="tab" id="t-trend"><div class="mapbar">정렬 <select id="cSort"><option value="rs">추천 점수 높은 순</option><option value="sale">매매가 높은 순</option><option value="sale_a">매매가 낮은 순</option><option value="pp">평당가 높은 순</option><option value="pp_a">평당가 낮은 순</option><option value="ratio">전세가율 높은 순</option><option value="dd">하락기 낙폭 작은 순</option><option value="dd_a">하락기 낙폭 큰 순</option><option value="yoy">전년비 높은 순</option><option value="far_a">용적률 낮은 순</option><option value="rd">정비구역 많은 순</option><option value="name">이름순</option></select> <span class="muted">기준 평형: 추천 기준 평형(없으면 대표 평형) · 차트에 마우스를 올리면 그 달의 중위가·거래 수</span></div><div class="cards" id="cards"></div></div>
+<div class="tab" id="t-trend"><div class="mapbar">정렬 <select id="cSort"><option value="rs">군·등급 합 순</option><option value="sale">매매가 높은 순</option><option value="sale_a">매매가 낮은 순</option><option value="pp">평당가 높은 순</option><option value="pp_a">평당가 낮은 순</option><option value="ratio">전세가율 높은 순</option><option value="dd">하락기 낙폭 작은 순</option><option value="dd_a">하락기 낙폭 큰 순</option><option value="yoy">전년비 높은 순</option><option value="far_a">용적률 낮은 순</option><option value="rd">정비구역 많은 순</option><option value="name">이름순</option></select> <span class="muted">기준 평형: 59㎡ 이상 중 거래 최다 평형(없으면 대표 평형) · 차트에 마우스를 올리면 그 달의 중위가·거래 수</span></div><div class="cards" id="cards"></div></div>
 <div class="tab" id="t-new"><div class="scroll"><table id="ntbl"><thead><tr><th class="l" data-k="seen">발견일</th><th class="l" data-k="name">단지</th><th data-k="sc">종합점수</th><th class="l" data-k="kind">구분</th><th class="l" data-k="date">계약일</th><th data-k="area">전용㎡</th><th>층</th><th data-k="amt">금액</th></tr></thead><tbody id="newb"></tbody></table></div>
  <div class="note">실거래는 계약 후 30일 안에 신고되므로, '발견일'은 이 리포트가 처음 본 날입니다. 취소된 매매는 다른 탭 집계에서 제외됩니다.</div></div>
 </main>
@@ -374,6 +368,7 @@ nav{overflow-x:auto;white-space:nowrap}nav button{white-space:nowrap;flex:0 0 au
 const D=__DATA__;const CH=__CHARTS__;const CHM=__CHM__;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const eok=v=>v==null?'–':(v/10000).toFixed(2)+'억', pct=(v,s=true)=>v==null?'–':((s&&v>0?'+':'')+(v*100).toFixed(s?1:0)+'%'), cl=v=>v==null?'':v>0?'up':v<0?'down':'';
+const LOTS=Object.fromEntries((D.lots||[]).map(l=>[l.id,l]));const TMAP=Object.fromEntries((D.tiers||[]).map(r=>[r.lot_id,r]));
 const ppOf=t=>t&&t.sale_med&&t.pyeong?t.sale_med/t.pyeong:null;const ppS=t=>{const v=ppOf(t);return v?Math.round(v).toLocaleString()+'만':'–'};
 const med=a=>{a=a.filter(x=>x!=null).sort((x,y)=>x-y);if(!a.length)return null;const m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2};
 // 기준점 접근성: 첫 링 안 1 → 링마다 1/n 감소 → 마지막 링 뒤 5km 에서 0, 가중 평균 (파이썬 ring_score 와 동일)
@@ -417,7 +412,7 @@ function colorOf(v,key){if(v==null)return '#98a2b3';const[a,b]=rng(key);let x=Ma
 function rep(e){const m=e.ts.find(t=>t.is_main)||e.ts[0];return colorBy==='ratio'?m.jeonse_ratio:colorBy==='price'?m.sale_med:colorBy==='pp'?e.pp:m.sale_yoy}
 function legend(){const[a,b]=rng(colorBy);const f=colorBy==='price'?(v=>(v/1e4).toFixed(0)+'억'):colorBy==='pp'?(v=>(v/1e4).toFixed(1)+'억/평'):(v=>(v*100).toFixed(0)+'%');
  $('#lgd').innerHTML=`${f(a)}<span class="legend-grad" style="background:linear-gradient(90deg,${pal.join(',')})"></span>${f(b)}`}
-function popup(e){const l=e.l;return `<div class="pop"><h4>${e.rec?'<span class="rec">추천</span> ':''}${l.name}${e.recScore!=null?` <span style="color:#b54708">${e.recScore.toFixed(0)}점</span>`:''}</h4>${bars(e)}<div class="s">${l.region} ${l.umd} · 준공 ${ageS(l)} · 용적률 ${farS(l)} · ${l.hh?l.hh.toLocaleString()+'세대':'세대수 ?'} · ${l.station??''} ${l.walk??''}m · 직장 ${l.dist}km<br>${ancS(l)}</div>${l.rd&&(l.rd.self!=null||(l.rd.near||[]).length)?`<div class="rdx">${rdS(l,true)}</div>`:''}
+function popup(e){const l=e.l;return `<div class="pop"><h4>${e.rec?'<span class="rec">1군</span> ':''}${l.name}${e.recScore!=null?` <span style="color:#b54708">${e.recScore.toFixed(0)}점</span>`:''}</h4>${bars(e)}<div class="s">${l.region} ${l.umd} · 준공 ${ageS(l)} · 용적률 ${farS(l)} · ${l.hh?l.hh.toLocaleString()+'세대':'세대수 ?'} · ${l.station??''} ${l.walk??''}m · 직장 ${l.dist}km<br>${ancS(l)}</div>${l.rd&&(l.rd.self!=null||(l.rd.near||[]).length)?`<div class="rdx">${rdS(l,true)}</div>`:''}
  <table><tr><th class="l">전용면적</th><th>매매</th><th>평당</th><th>전세</th><th>전세가율</th><th>전년비</th></tr>${e.ts.map(t=>`<tr><td class="l">${sz(t)}${t.is_main?'<span class="main-t">대표</span>':''}</td><td>${eok(t.sale_med)}</td><td>${ppS(t)}</td><td>${eok(t.jeonse_med)}</td><td>${pct(t.jeonse_ratio,false)}</td><td class="${cl(t.sale_yoy)}">${pct(t.sale_yoy)}</td></tr>`).join('')}</table>
  <a onclick="goTrend('${l.id}')">추이 보기 →</a></div>`}
 const SH_COLOR={'많음':'#7a5af8','보통':'#a48afb','적음':'#d9d6fe'};
@@ -469,14 +464,14 @@ const KakaoMap={init(){const K=kakao.maps;const c=new K.LatLng(37.42,127.05);
 function initMap(){if(map)return;if(D.kakaoKey&&window.kakao&&kakao.maps){ML=KakaoMap}else if(typeof L!=='undefined'){ML=LeafletMap}else return;ML.init()}
 function drawMap(F){if(!ML||!map)return;ML.clear();F.forEach(e=>{if(e.l.lat==null)return;ML.dot(e,4+Math.sqrt((e.l.hh||300)/100)*2.2,colorOf(rep(e),colorBy))})}
 // ---------- 표
-const TS={k:'rs',asc:false};
+const TS={k:'rs',asc:true};
 function drawTable(F){const rows=[];F.forEach(e=>e.ts.forEach((t,i)=>rows.push({e,t,i,name:e.l.name,region:e.l.region,t_:t.area_type})));
  const key={name:r=>r.name,region:r=>r.region,t:r=>r.t.area_type,pp:r=>ppOf(r.t),sale:r=>r.t.sale_med,sale_n_12m:r=>r.t.sale_n_12m,yoy:r=>r.t.sale_yoy,peak:r=>r.t.vs_peak,last:r=>r.t.last_sale_date,
-  jeonse:r=>r.t.jeonse_med,ratio:r=>r.t.jeonse_ratio,wolse:r=>r.t.wolse_monthly_med,ask:r=>r.t.ask_med,nl:r=>r.t.n_listings,hh:r=>r.e.l.hh,build:r=>r.e.l.build,far:r=>r.e.l.far,rs:r=>r.e.recScore,ts:r=>r.e.tScore?r.e.tScore[r.t.area_type]:null,walk:r=>r.e.l.walk,dist:r=>r.e.l.dist,ck:r=>r.e.l.nIn!=null?r.e.l.nIn*1000-r.e.l.near:null,rd:r=>r.e.l.rds}[TS.k];
+  jeonse:r=>r.t.jeonse_med,ratio:r=>r.t.jeonse_ratio,wolse:r=>r.t.wolse_monthly_med,ask:r=>r.t.ask_med,nl:r=>r.t.n_listings,hh:r=>r.e.l.hh,build:r=>r.e.l.build,far:r=>r.e.l.far,rs:r=>r.e.tierKey,ts:r=>r.e.l1,walk:r=>r.e.l.walk,dist:r=>r.e.l.dist,ck:r=>r.e.l.nIn!=null?r.e.l.nIn*1000-r.e.l.near:null,rd:r=>r.e.l.rds}[TS.k];
  rows.sort((a,b)=>{const c=cmpBy(key,TS)(a,b);return c||(a.name===b.name?a.t.area_type-b.t.area_type:0)});
  let prev='';$('#tbl tbody').innerHTML=rows.map(r=>{const t=r.t,l=r.e.l,first=l.id!==prev;prev=l.id;
-  return `<tr class="${first&&TS.k==='name'?'first':''}"><td class="l">${first||TS.k!=='name'?`${r.e.rec?'<span class="rec">추천</span> ':''}<a href="#" onclick="goTrend('${l.id}');return false">${l.name}</a>`:''}</td><td class="l muted">${first||TS.k!=='name'?l.region+' '+l.umd:''}</td>
-  <td>${sz(t)}${t.is_main?'<span class="main-t">대표</span>':''}</td><td>${first||TS.k!=='name'?'<b>'+(r.e.recScore!=null?r.e.recScore.toFixed(0):'–')+'</b>':''}</td><td>${r.e.tScore&&r.e.tScore[t.area_type]!=null?r.e.tScore[t.area_type].toFixed(0):'–'}</td><td>${eok(t.sale_med)}</td><td class="muted">${ppS(t)}</td><td class="muted">${t.sale_n_12m??''}</td>
+  return `<tr class="${first&&TS.k==='name'?'first':''}"><td class="l">${first||TS.k!=='name'?`${r.e.rec?'<span class="rec">1군</span> ':''}<a href="#" onclick="goTrend('${l.id}');return false">${l.name}</a>`:''}</td><td class="l muted">${first||TS.k!=='name'?l.region+' '+l.umd:''}</td>
+  <td>${sz(t)}${t.is_main?'<span class="main-t">대표</span>':''}</td><td>${first||TS.k!=='name'?'<b>'+(r.e.tier||'–')+'</b>':''}</td><td>${first||TS.k!=='name'?(r.e.l1??'–'):''}</td><td>${eok(t.sale_med)}</td><td class="muted">${ppS(t)}</td><td class="muted">${t.sale_n_12m??''}</td>
   <td class="${cl(t.sale_yoy)}">${pct(t.sale_yoy)}</td><td class="${cl(t.vs_peak)}">${pct(t.vs_peak)}</td><td class="l muted">${t.last_sale_date?t.last_sale_date+' '+eok(t.last_sale_price):'–'}</td>
   <td>${eok(t.jeonse_med)} <span class="muted">${t.jeonse_n?'('+t.jeonse_n+')':''}</span></td><td><b>${pct(t.jeonse_ratio,false)}</b></td>
   <td class="muted">${t.wolse_n?eok(t.wolse_deposit_med)+' / '+Math.round(t.wolse_monthly_med)+'만':'–'}</td><td>${eok(t.ask_med)}</td><td>${t.n_listings??'–'}</td>
@@ -486,7 +481,7 @@ sortable('#tbl',TS,drawTable);
 const WDEF={liq:20,station:15,shuttle:15,school:5,commute:10,value:15,defense:10,jeonse:10,redev:0};
 const WLAB={liq:'거래활발',station:'역',shuttle:'셔틀',school:'학교',commute:'기준점 접근성',value:'가격매력',defense:'하락방어',jeonse:'전세가율',redev:'정비사업'};
 const WCOL={liq:'#2563eb',station:'#0891b2',shuttle:'#7a5af8',school:'#16a34a',commute:'#64748b',value:'#f59e0b',defense:'#dc2626',jeonse:'#db2777',redev:'#0d9488'};
-let W={...WDEF},MINA=59;try{const sv=JSON.parse(localStorage.getItem('recW')||'null');if(sv){W={...WDEF,...sv.w};MINA=sv.minA??59}}catch(e){}
+let W={...WDEF};const MINA=59;
 function saveW(){try{localStorage.setItem('recW',JSON.stringify({w:W,minA:MINA}))}catch(e){}}
 function wpanel(){$('#wpanel').innerHTML=Object.keys(WDEF).map(k=>`<label><i style="width:9px;height:9px;border-radius:2px;background:${WCOL[k]}"></i>${WLAB[k]}<input type="range" min="0" max="40" step="5" value="${W[k]}" data-w="${k}"><b>${W[k]}</b></label>`).join('')
  +`<label>추천 기준 평형 ≥ <input type="number" id="minA" value="${MINA}" step="1" style="width:56px">㎡</label><button class="reset" id="wreset">기본값</button><span class="tot" id="wtot"></span>`;
@@ -494,18 +489,9 @@ function wpanel(){$('#wpanel').innerHTML=Object.keys(WDEF).map(k=>`<label><i sty
  $('#minA').oninput=e=>{MINA=+e.target.value||0;saveW();render()};$('#wreset').onclick=()=>{W={...WDEF};MINA=59;saveW();wpanel();render()};}
 const clip=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 function recType(e){const big=e.ts.filter(t=>t.area_type>=MINA&&t.sale_med!=null);if(!big.length)return null;return big.sort((a,b)=>(b.sale_n_12m||0)-(a.sale_n_12m||0))[0]}
-function recommend(F){F.forEach(e=>{e.recScore=null;e.tScore={}});const byR={};F.forEach(e=>{e.rt=recType(e);e.pp=ppOf(e.rt||e.ts.find(t=>t.is_main)||e.ts[0]);if(e.rt&&e.pp)(byR[e.l.region]=byR[e.l.region]||[]).push(e.pp)});
- const rm={};for(const k in byR)rm[k]=med(byR[k]);const sw=Object.values(W).reduce((a,b)=>a+b,0)||1;$('#wtot').textContent=`가중치 합 ${sw}`;
- F.forEach(e=>{const c=e.l.c||{},t=e.rt;e.rec=false;if(!t){e.recScore=null;e.parts=null;return}
-  const r=rm[e.l.region];const gap=(e.pp&&r)?1-e.pp/r:0;
-  const x={liq:c.s_liq??0.5,station:c.s_station??0.5,shuttle:c.s_shuttle??0.5,school:c.s_school??0.5,commute:e.l.acc??c.s_commute??0.5,
-   value:clip(0.5+2*gap),defense:c.max_drawdown_pct!=null?clip(1-Math.abs(c.max_drawdown_pct)/40):0.5,jeonse:t.jeonse_ratio!=null?clip((t.jeonse_ratio-0.3)/0.5):0.5,redev:e.l.rds??0};
-  e.parts=Object.fromEntries(Object.keys(W).map(k=>[k,100*W[k]*x[k]/sw]));e.recScore=Object.values(e.parts).reduce((a,b)=>a+b,0);
-  e.tScore={};e.ts.forEach(tt=>{const pt=ppOf(tt);const g2=(pt&&r)?1-pt/r:null;
-   const xv=g2==null?null:clip(0.5+2*g2),xj=tt.jeonse_ratio!=null?clip((tt.jeonse_ratio-0.3)/0.5):null;
-   if(xv==null&&xj==null){e.tScore[tt.area_type]=null;return}
-   e.tScore[tt.area_type]=e.recScore+100*(W.value*((xv??x.value)-x.value)+W.jeonse*((xj??x.jeonse)-x.jeonse))/sw})});
- [...F].filter(e=>e.recScore!=null).sort((a,b)=>b.recScore-a.recScore).slice(0,10).forEach(e=>e.rec=true)}
+function recommend(F){F.forEach(e=>{e.rt=recType(e);e.pp=ppOf(e.rt||e.ts.find(t=>t.is_main)||e.ts[0]);const r=TMAP[e.l.id];
+ e.tier=r?r.tier:null;e.l1=r?r.l1:null;e.tierKey=r&&({'1군':1,'2군':2,'3군':3})[r.tier]?({'1군':1,'2군':2,'3군':3})[r.tier]*100+(r.l1||0):null;
+ e.rec=e.tier==='1군';e.recScore=null;e.tScore={};e.parts=null})}
 function bars(e){return e.parts?`<div class="bars" title="${Object.keys(W).map(k=>WLAB[k]+' '+e.parts[k].toFixed(1)).join(' · ')}">${Object.keys(W).map(k=>`<i style="width:${e.parts[k]}%;background:${WCOL[k]}"></i>`).join('')}</div>`:''}
 const DS={k:'sc',asc:false};
 function drawDong(F){const top=[...F].filter(e=>e.rec).sort((a,b)=>b.recScore-a.recScore);
@@ -517,8 +503,8 @@ function drawDong(F){const top=[...F].filter(e=>e.rec).sort((a,b)=>b.recScore-a.
  rows.sort(cmpBy(r=>DS.k==='rec'?r.best.recScore:r[DS.k],DS));
  $('#dtbl tbody').innerHTML=rows.map(r=>`<tr><td class="l"><a href="#" onclick="$('#q').value='${r.dong.split(' ').pop()}';render();return false">${r.dong}</a></td><td><b>${r.sc!=null?r.sc.toFixed(0):'–'}</b></td><td>${r.n}</td><td>${eok(r.sale)}</td><td><b>${r.pp?Math.round(r.pp).toLocaleString()+'만':'–'}</b></td>
   <td class="muted">${r.lo?Math.round(r.lo).toLocaleString()+' ~ '+Math.round(r.hi).toLocaleString():'–'}</td><td>${pct(r.ratio,false)}</td><td class="${cl(r.yoy)}">${pct(r.yoy)}</td>${(D.anchors||[]).map((a,i)=>`<td>${r['a'+i]!=null?r['a'+i].toFixed(1):'–'}</td>`).join('')}<td>${r.far?Math.round(r.far)+'%':'–'}</td><td class="l">${stageBar(r.zs)}</td>
-  <td class="l">${r.best.rec?'<span class="rec">추천</span> ':''}<a href="#" onclick="goTrend('${r.best.l.id}');return false">${r.best.l.name}</a></td><td>${eok(r.rsale)}</td></tr>`).join('')}
-(()=>{const th=$('#dtbl th.anc-th');th.outerHTML=(D.anchors||[]).map((a,i)=>`<th data-k="a${i}" style="color:${a.color}">${a.name.replace('삼성전자 ','')} km</th>`).join('')})();
+  <td class="l">${r.best.rec?'<span class="rec">1군</span> ':''}<a href="#" onclick="goTrend('${r.best.l.id}');return false">${r.best.l.name}</a></td><td>${eok(r.rsale)}</td></tr>`).join('')}
+(()=>{const th=$('#dtbl th.anc-th');if(th)th.outerHTML=(D.anchors||[]).map((a,i)=>`<th data-k="a${i}" style="color:${a.color}">${a.name.replace('삼성전자 ','')} km</th>`).join('')})();
 sortable('#dtbl',DS,drawDong);
 // ---------- 추이
 const sel={};
@@ -533,7 +519,7 @@ function card(e){const l=e.l,ts=e.ts,cur=sel[l.id]&&ts.find(t=>t.area_type===sel
 let LAST=[];
 function redrawCard(id){const e=LAST.find(x=>x.l.id===id);if(e)$('#c-'+CSS.escape(id)).outerHTML=card(e)}
 function drawCards(F){const k=$('#cSort').value;const rp=e=>e.rt||e.ts.find(t=>t.is_main)||e.ts[0];
- const G={rs:e=>e.recScore,sale:e=>rp(e).sale_med,sale_a:e=>rp(e).sale_med,pp:e=>ppOf(rp(e)),pp_a:e=>ppOf(rp(e)),ratio:e=>rp(e).jeonse_ratio,dd:e=>rp(e).dd,dd_a:e=>rp(e).dd,yoy:e=>rp(e).sale_yoy,far_a:e=>e.l.far,rd:e=>zonesOf([e.l]).length,name:e=>e.l.name}[k];
+ const G={rs:e=>e.tierKey!=null?-e.tierKey:null,sale:e=>rp(e).sale_med,sale_a:e=>rp(e).sale_med,pp:e=>ppOf(rp(e)),pp_a:e=>ppOf(rp(e)),ratio:e=>rp(e).jeonse_ratio,dd:e=>rp(e).dd,dd_a:e=>rp(e).dd,yoy:e=>rp(e).sale_yoy,far_a:e=>e.l.far,rd:e=>zonesOf([e.l]).length,name:e=>e.l.name}[k];
  const asc=['sale_a','pp_a','dd_a','far_a','name'].includes(k);
  $('#cards').innerHTML=[...F].sort(cmpBy(G,{asc})).map(card).join('')}
 $('#cSort').onchange=()=>drawCards(LAST);
@@ -560,12 +546,12 @@ const TEXT_KEYS=new Set(['name','region','last','dong','seen','date','kind']);
 function sortable(sel,st,draw){$$(sel+' th[data-k]').forEach(th=>th.onclick=()=>{const k=th.dataset.k;st.asc=st.k===k?!st.asc:TEXT_KEYS.has(k);st.k=k;mark(sel,st);draw(LAST)});mark(sel,st)}
 function mark(sel,st){$$(sel+' th[data-k]').forEach(th=>{th.classList.toggle('asc',th.dataset.k===st.k&&st.asc);th.classList.toggle('desc',th.dataset.k===st.k&&!st.asc)})}
 function cmpBy(get,st){return (a,b)=>{let x=get(a),y=get(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;const c=typeof x==='string'?x.localeCompare(y,'ko'):x-y;return st.asc?c:-c}}
-function tab(t){$$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));$$('.tab').forEach(x=>x.classList.toggle('on',x.id==='t-'+t));if(t==='map'){initMap();setTimeout(()=>{ML&&ML.resize();drawMap(LAST)},30)}}
+function tab(t){const fh=t==='tiers';$('#filters').style.display=fh?'none':'';const ft=$('#ftog');if(ft)ft.style.display=fh?'none':'';const fs=$('#fsum');if(fs)fs.style.display=fh?'none':'';$$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));$$('.tab').forEach(x=>x.classList.toggle('on',x.id==='t-'+t));if(t==='map'){initMap();setTimeout(()=>{ML&&ML.resize();drawMap(LAST)},30)}}
 $$('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
 function fsum(){const on=$$('#filters input[type=number],#filters input#q,#filters select').filter(i=>i.value).length+($$('#tChips input:not(:checked)').length?1:0);$('#fsum').textContent=`${LAST.length}단지 · 적용 중인 필터 ${on}개`}
 (()=>{let hide;try{hide=localStorage.getItem('fHide')}catch(e){}if(hide==null)hide=innerWidth<760?'1':'0';const set=h=>{$('#filters').classList.toggle('hide',h);$('#ftog').textContent=h?'필터 펼치기 ▼':'필터 접기 ▲';try{localStorage.setItem('fHide',h?'1':'0')}catch(e){};setTimeout(()=>ML&&ML.resize(),50)};
  set(hide==='1');$('#ftog').onclick=()=>set(!$('#filters').classList.contains('hide'))})();
-function render(){LAST=filt();recommend(LAST);$('#nLots').textContent=LAST.length;$('#nTypes').textContent=LAST.reduce((s,e)=>s+e.ts.length,0);drawMap(LAST);drawTable(LAST);drawDong(LAST);drawCards(LAST);drawNew(LAST);fsum()}
+function render(){LAST=filt();recommend(LAST);$('#nLots').textContent=LAST.length;$('#nTypes').textContent=LAST.reduce((s,e)=>s+e.ts.length,0);drawMap(LAST);drawTable(LAST);drawCards(LAST);drawNew(LAST);fsum()}
 $$('#filters input,#filters select').forEach(i=>i.addEventListener('input',render));
 $('#colorBy').onchange=e=>{colorBy=e.target.value;legend();drawMap(LAST)};
 $('#reset').onclick=()=>{$$('#filters input[type=number],#q').forEach(i=>i.value='');$('#reg').value='';$('#rdF').value='';$('#nInMin').value='';$$('#tChips input').forEach(i=>i.checked=true);render()};
@@ -574,7 +560,7 @@ sortable('#ntbl',NS,drawNew);
 // 공통 정렬: data-k 정렬이 없는 모든 표의 머리글 클릭 -> 오름/내림차순 (숫자·억·%·m 인식, 빈칸은 항상 아래)
 function cellVal(td){if(!td)return null;const t=(td.dataset.v??td.textContent).trim();if(!t||t==='-'||t==='–'||t==='—')return null;
  const e=t.match(/^(-?[\d.,]+)\s*억(?:\s*([\d,]+))?/);if(e)return parseFloat(e[1].replace(/,/g,''))*1e4+(e[2]?parseFloat(e[2].replace(/,/g,'')):0);
- const m=t.match(/^[▲▼+]?\s*(-?[\d,]*\.?\d+)\s*(%|m|㎡|km|곳|세대|년|건|분|점)?(\s|$|\/|\()/);if(m)return parseFloat(m[1].replace(/,/g,''));return t}
+ const m=t.match(/^[▲▼+]?\s*(-?[\d,]*\.?\d+)\s*(%|m|㎡|km|곳|세대|년|건|분|점|만)?(\s|$|\/|\()/);if(m)return parseFloat(m[1].replace(/,/g,''));return t}
 const GSORT={};
 function gsortApply(tb){const st=GSORT[tb.id||'_'];if(!st)return;const body=tb.tBodies[0];if(!body)return;
  const rows=[...body.rows].filter(r=>r.cells.length>1);rows.sort((a,b)=>{const x=cellVal(a.cells[st.i]),y=cellVal(b.cells[st.i]);
@@ -584,30 +570,72 @@ document.addEventListener('click',ev=>{const th=ev.target.closest('thead th');if
  const i=[...th.parentNode.cells].indexOf(th),key=tb.id||'_',st=GSORT[key];GSORT[key]={i,asc:st&&st.i===i?!st.asc:false};gsortApply(tb)});
 
 const TIER_ORDER=['1군','2군','3군','재개발','제외(세대수)','이력'];let TSEL='1군';
+const TORD={'1군':1,'2군':2,'3군':3};
 const GN=['g_school','g_station','g_hh','g_shuttle','g_dsr','g_core'],GL=['학교','역·버스','세대','셔틀','회사','핵심지'];
-function gb(v){return v==null?'<span class="g gx">-</span>':`<span class="g g${v}">${v}</span>`}
-function mainSale(id){const l=(D.lots||[]).find(x=>x.id===id);if(!l)return null;const t=(l.types||[]).find(t=>t.is_main)||(l.types||[])[0];return t?t.sale_med:null}
-function drawTiers(){const T=D.tiers||[];const H=D.hist||[];const cnt={};T.forEach(r=>cnt[r.tier]=(cnt[r.tier]||0)+1);
- const rd=(D.lots||[]).filter(l=>l.rd&&l.rd.self!=null);cnt['재개발']=(D.rv||[]).length;cnt['이력']=H.length;
- $('#tierChips').innerHTML=TIER_ORDER.map(k=>`<button class="tchip ${k===TSEL?'on':''}" data-k="${k}">${k} ${cnt[k]||0}</button>`).join('');
+const RZ_=(D.redev||{}).zones||{};const LOCB={'장소검색':'','동 중심':' <span class="muted" title="구역 좌표가 없어 법정동 중심으로 근사">(위치 근사)</span>'};
+function gb(v){return v==null||v===''?'<span class="g gx">-</span>':`<span class="g g${v-1}">${v}</span>`}
+function mainT(l){return l?(l.types||[]).find(t=>t.is_main)||(l.types||[])[0]:null}
+// 지역(시군구) 대표 평형 평당가 중위 -> 지역 대비
+const REGPP=(()=>{const g={};(D.lots||[]).forEach(l=>{const t=mainT(l),p=ppOf(t);if(p)(g[l.region]=g[l.region]||[]).push(p)});const o={};for(const k in g)o[k]=med(g[k]);return o})();
+function supplyPy(t,l){return t&&t.supply_m2?t.supply_m2/3.3058:null}
+function tRow(r){const l=LOTS[r.lot_id],t=mainT(l),pp=ppOf(t),rm=l?REGPP[l.region]:null;const rd=(l&&l.rd)||{};const sz_=rd.self!=null?RZ_[rd.self]:null;
+ const nearN=(rd.near||[]).filter(n=>(RZ_[n.i]||{}).prog>=0.45).length;const sp=supplyPy(t,l);
+ return {r,l,t,price:t?t.sale_med:null,pp,ppS:sp&&t.sale_med?t.sale_med/sp:null,vs:pp&&rm?pp/rm-1:null,ratio:t?t.jeonse_ratio:null,yoy:t?t.sale_yoy:null,
+  dd:l&&l.c&&l.c.max_drawdown_pct!=null?l.c.max_drawdown_pct/100:null,rdSelf:sz_,nearN}}
+let POPD={};
+function pop(ev,id){ev.stopPropagation();const p=$('#pop');p.innerHTML=POPD[id]||'';p.style.display='block';const x=Math.min(ev.pageX+8,innerWidth+scrollX-p.offsetWidth-12);p.style.left=x+'px';p.style.top=(ev.pageY+10)+'px'}
+document.addEventListener('click',e=>{if(!e.target.closest('#pop'))$('#pop').style.display='none'});
+// 열 필터: "~8억", "6~9억", "60%~", ">=700", "<1.5", 텍스트(포함). data-unit="억" 열은 단위 없는 숫자를 억으로 해석
+function parseQ(q,unit){q=q.trim();if(!q)return null;const num=s=>{s=s.trim();if(!s)return null;let m=s.match(/^(-?[\d.,]+)\s*(억)?/);if(!m)return NaN;let v=parseFloat(m[1].replace(/,/g,''));if(m[2]||unit==='억')v*=1e4;return v};
+ let m=q.match(/^(>=|<=|>|<)\s*(.+)$/);if(m){const v=num(m[2]);if(isNaN(v))return {t:q};return {op:m[1],v}}
+ m=q.match(/^([^~]*)~([^~]*)$/);if(m){const a=num(m[1]),b=num(m[2]);if((a!=null&&isNaN(a))||(b!=null&&isNaN(b)))return {t:q};return {lo:a,hi:b}}
+ const v=num(q);if(v!=null&&!isNaN(v)&&/^[\d.,\s억%m-]+$/.test(q))return {lo:v,hi:v};return {t:q.toLowerCase()}}
+function passQ(td,f){if(!f)return true;if(f.t!=null)return (td?td.textContent:'').toLowerCase().includes(f.t);const v=cellVal(td);if(typeof v!=='number')return false;
+ if(f.op)return f.op==='>='?v>=f.v:f.op==='<='?v<=f.v:f.op==='>'?v>f.v:v<f.v;return (f.lo==null||v>=f.lo)&&(f.hi==null||v<=f.hi)}
+const FQ={};
+function applyFilters(tb){const fr=tb.tHead.querySelector('tr.frow');if(!fr)return;const fs=[...fr.cells].map((c,i)=>{const inp=c.querySelector('input');return inp?parseQ(inp.value,tb.tHead.rows[0].cells[i].dataset.unit):null});
+ let n=0;[...tb.tBodies[0].rows].forEach(r=>{if(r.cells.length<2)return;const ok=fs.every((f,i)=>passQ(r.cells[i],f));r.style.display=ok?'':'none';if(ok)n++});const c=$('#'+tb.id+'N');if(c)c.textContent=n}
+function filterRow(tb,key){const hs=[...tb.tHead.rows[0].cells];const old=FQ[key]||{};
+ tb.tHead.insertAdjacentHTML('beforeend','<tr class="frow">'+hs.map((h,i)=>`<td>${h.dataset.nf?'':`<input data-i="${i}" placeholder="${h.dataset.ph||''}" value="${(old[i]||'').replace(/"/g,'&quot;')}">`}</td>`).join('')+'</tr>');
+ tb.tHead.querySelectorAll('tr.frow input').forEach(inp=>inp.oninput=()=>{(FQ[key]=FQ[key]||{})[inp.dataset.i]=inp.value;applyFilters(tb)});applyFilters(tb)}
+function th(lbl,o={}){return `<th${o.l?' class="l"':''}${o.unit?` data-unit="${o.unit}"`:''}${o.ph?` data-ph="${o.ph}"`:''}${o.nf?' data-nf="1"':''}${o.title?` title="${o.title}"`:''}>${lbl}</th>`}
+function drawTiers(){const T=D.tiers||[];const H=D.hist||[];const cnt={};T.forEach(r=>cnt[r.tier]=(cnt[r.tier]||0)+1);cnt['재개발']=(D.rv||[]).length;cnt['이력']=H.length;
+ $('#tierChips').innerHTML=TIER_ORDER.map(k=>`<button class="tchip ${k===TSEL?'on':''}" data-k="${k}">${k} ${cnt[k]||0}</button>`).join('')+` <span class="muted" style="font-size:12px">표시 <b id="ttblN"></b>곳</span>`;
  $$('#tierChips .tchip').forEach(b=>b.onclick=()=>{TSEL=b.dataset.k;delete GSORT.ttbl;drawTiers()});
- const c=D.tcfg||{};const sm=(c.station_m||[800,1200,1600]);
- $('#tierNote').innerHTML=`등급 0(최상)~3. 합계 = 맨해튼 거리(낮을수록 좋음). 1군: 모든 항목 ≤${c.tier1_max_grade??1} · 2군: 3등급 없음, 2등급 ≤${c.tier2_max_twos??2}개 · 역: 도보 ${sm.join('/')}m, 강남·시청 직행 광역버스 정류장은 도보 등급+1 · 학교: 큰길 안 건너고 ${(c.school_m||[300])[0]}m=0, 길 하나 건넘=1`;
- const th=$('#ttbl thead'),tb=$('#ttbl tbody');
- if(TSEL==='이력'){th.innerHTML='<tr><th class="l">단지</th><th class="l">지역</th><th class="l">현재</th><th class="l">상태</th><th class="l">최고</th><th class="l">처음 발견</th><th class="l">마지막 확인</th><th class="l">등급 변화</th></tr>';
-  tb.innerHTML=[...H].sort((a,b)=>(a.status>b.status?1:-1)||(a.tier>b.tier?1:-1)).map(h=>`<tr><td class="l">${h.name}</td><td class="l">${(h.sgg_name||'').replace('경기도 ','')} ${h.umd}</td><td class="l">${h.tier}</td><td class="l" style="color:${h.status==='충족'?'#16a34a':'#dc2626'}">${h.status}</td><td class="l">${h.best_tier}</td><td class="l">${h.first_seen}</td><td class="l">${h.last_seen}</td><td class="l muted">${h.tier_log}</td></tr>`).join('');return}
+ const c=D.tcfg||{};const sm=(c.station_m||[800,1200,1600]);const th_=$('#ttbl thead'),tb=$('#ttbl tbody');POPD={};
+ $('#tierNote').innerHTML=`등급 1(최상)~4(최하) · 합계 = 6개 등급의 합(6이 최상, 낮을수록 좋음) · 1군: 모든 항목 ${c.tier1_max_grade??2} 이하 · 2군: 4 없음, 3이 ${c.tier2_max_threes??2}개 이하 · 역: 도보 ${sm.join('/')}m = 1/2/3, 강남·시청 직행 광역버스 정류장은 그 도보 등급+1 · 학교: 큰길 안 건너고 ${(c.school_m||[300])[0]}m 이내 = 1, 길 하나 건넘 = 2 · 표 아래 칸에 조건 입력: <code>~8억</code> <code>6~9억</code> <code>60~</code> <code>&gt;=700</code> <code>수지</code>`;
+ if(TSEL==='이력'){th_.innerHTML='<tr>'+th('단지',{l:1})+th('지역',{l:1})+th('현재',{l:1})+th('상태',{l:1})+th('최고',{l:1})+th('처음 발견',{l:1})+th('마지막 확인',{l:1})+th('등급 변화',{l:1})+'</tr>';
+  tb.innerHTML=[...H].sort((a,b)=>(a.status>b.status?1:-1)||(a.tier>b.tier?1:-1)).map(h=>`<tr><td class="l">${h.name}</td><td class="l">${(h.sgg_name||'').replace('경기도 ','')} ${h.umd}</td><td class="l">${h.tier}</td><td class="l" style="color:${h.status==='충족'?'#16a34a':'#dc2626'}">${h.status}</td><td class="l">${h.best_tier}</td><td class="l">${h.first_seen}</td><td class="l">${h.last_seen}</td><td class="l muted">${h.tier_log}</td></tr>`).join('');
+  filterRow($('#ttbl'),'hist');gsortApply($('#ttbl'));$('#dongBox').style.display='none';return}
  if(TSEL==='재개발'){const R=[...(D.rv||[])].sort((a,b)=>(b.ratio_med??-9)-(a.ratio_med??-9));const pc=v=>v==null?'-':(v*100).toFixed(0)+'%';
-  th.innerHTML='<tr><th class="l">구역</th><th class="l">구분</th><th class="l">단계</th><th>잔여(년)</th><th>빌라 거래</th><th>매수가 중위</th><th>대지지분</th><th>종전자산 추정</th><th>신축84 시세</th><th>분담금 추정</th><th>업사이드 비중<br><span class="muted">보수 / 기준 / 낙관</span></th><th>연환산</th><th>프린세스복식 프리미엄</th><th class="l">주의</th></tr>';
-  tb.innerHTML=R.map(z=>`<tr><td class="l"><b>${z.zone}</b><br><span class="muted">${z.sigungu||''}${z.near_km!=null?' · 관심단지 '+z.near_km+'km':''}</span></td><td class="l">${z.src}</td><td class="l">${z.stage||'?'}</td><td>${z.years??''}</td><td>${z.n||0}</td><td>${eok(z.price_med)}</td><td>${z.land_ar_med?z.land_ar_med.toFixed(0)+'㎡':''}</td><td>${eok(z.jongjeon_med)}</td><td>${eok(z.new84)}</td><td>${eok(z.burden_med)}</td><td>${pc(z.ratio_lo)} / <b>${pc(z.ratio_med)}</b> / ${pc(z.ratio_hi)}</td><td>${pc(z.annual_med)}</td><td>${eok(z.princess_med)}</td><td class="l muted">${z.cash_risk>0?'⚠ 기준일 이후 거래 '+z.cash_risk+'건(현금청산 위험) ':''}${z.base_date?'':'권리산정기준일 확인 필요'}</td></tr>`).join('')||'<tr><td class="l muted" colspan="14">아직 계산 전 (주간 재선정 실행 후 표시)</td></tr>';
-  $('#tierNote').innerHTML='종전자산 = 대지지분 × 개별공시지가 × k(1.3/1.5/1.8) + 건물 잔존가치 · 조합원가 = 인근 신축84 시세 × (0.85/0.80/0.75) · 업사이드 = 신축 시세 − (매수가 + 분담금 + 취득세 + 금리×잔여기간). 구역 경계 대신 중심 반경 300m 근사. 프린세스복식 = 매매가 − 공시가×1.85 (참고용)';return}
- th.innerHTML='<tr><th>순위</th><th class="l">단지</th><th class="l">지역</th><th>합계</th>'+GL.map(g=>`<th>${g}</th>`).join('')+'<th>세대</th><th class="l">역 / 광역버스</th><th class="l">초등학교</th><th class="l">핵심지</th><th>매매 중위</th><th class="l">약점</th></tr>';
- const rows=T.filter(r=>r.tier===TSEL);
- tb.innerHTML=rows.map(r=>{const inL=(D.lots||[]).some(l=>l.id===r.lot_id);const bus=r.bus_stop?`<br><span class="muted">🚌 ${r.bus_stop} ${r.bus_stop_m}m · ${r.bus_routes}→${r.bus_targets}</span>`:'';
-  const sch=r.school_name?`${r.school_name} ${Math.round(r.school_m)}m${r.school_roads>0?` <span class="muted">(${r.school_road_names} 건넘)</span>`:''}`:'';
-  return `<tr ${inL?`onclick="goTrend('${r.lot_id}')" style="cursor:pointer"`:''}><td>${r.tier_rank}</td><td class="l"><b>${r.name}</b></td><td class="l">${(r.sgg_name||'').replace('경기도 ','')} ${r.umd}</td><td><b>${r.l1??''}</b></td>${GN.map(g=>`<td>${gb(r[g])}</td>`).join('')}
-  <td>${r.hh?Math.round(r.hh):''}</td><td class="l">${r.station_name||''} ${r.walk_m?Math.round(r.walk_m)+'m':''}${bus}</td><td class="l">${sch}</td><td class="l">${r.core_name||''} ${r.core_km??''}km</td><td>${eok(mainSale(r.lot_id))}</td><td class="l muted">${r.weak||''}</td></tr>`}).join('')||'<tr><td class="l muted" colspan="15">해당 단지 없음</td></tr>';gsortApply($('#ttbl'))}
-drawTiers();
-legend();wpanel();$('#rlg').innerHTML='정비구역 단계: '+RORD.map(k=>`<i style="background:${RCOL[k]}"></i>${k}`).join('')+` · 단지 반경 ${(D.redev||{}).nearKm}km 안 구역(본 단지 포함, 위치 못 찾은 구역 제외)`;
+  th_.innerHTML='<tr>'+th('구역',{l:1})+th('구분',{l:1})+th('단계',{l:1})+th('잔여(년)')+th('빌라 거래')+th('매수가 중위',{unit:'억',ph:'~5억'})+th('대지지분')+th('종전자산 추정',{unit:'억'})+th('신축84 시세',{unit:'억'})+th('분담금 추정',{unit:'억'})+th('업사이드 기준')+th('보수 / 낙관',{nf:1})+th('연환산')+th('프린세스복식 프리미엄',{unit:'억'})+th('주의',{l:1})+'</tr>';
+  tb.innerHTML=R.map(z=>`<tr><td class="l"><b>${z.zone}</b><br><span class="muted">${z.sigungu||''}${z.near_km!=null?' · 관심단지 '+z.near_km+'km':''}</span></td><td class="l">${z.src}</td><td class="l">${z.stage||'?'}</td><td>${z.years??''}</td><td>${z.n||0}</td><td>${eok(z.price_med)}</td><td>${z.land_ar_med?z.land_ar_med.toFixed(0)+'㎡':''}</td><td>${eok(z.jongjeon_med)}</td><td>${eok(z.new84)}</td><td>${eok(z.burden_med)}</td><td><b>${pc(z.ratio_med)}</b></td><td class="muted">${pc(z.ratio_lo)} / ${pc(z.ratio_hi)}</td><td>${pc(z.annual_med)}</td><td>${eok(z.princess_med)}</td><td class="l muted">${z.cash_risk>0?'⚠ 기준일 이후 거래 '+z.cash_risk+'건(현금청산 위험) ':''}${z.base_date?'':'권리산정기준일 확인 필요'}</td></tr>`).join('')||'<tr><td class="l muted" colspan="15">아직 계산 전 (연립다세대 실거래 API 승인 반영 후 일일 실행에서 자동 계산)</td></tr>';
+  $('#tierNote').innerHTML='종전자산 = 대지지분 × 개별공시지가 × k(1.3/1.5/1.8) + 건물 잔존가치 · 조합원가 = 인근 신축84 시세 × (0.85/0.80/0.75) · 업사이드 = 신축 시세 − (매수가 + 분담금 + 취득세 + 금리×잔여기간). 구역 경계 대신 중심 반경 300m 근사. 프린세스복식 = 매매가 − 공시가×1.85 (참고용)';
+  filterRow($('#ttbl'),'rv');gsortApply($('#ttbl'));$('#dongBox').style.display='none';return}
+ th_.innerHTML='<tr>'+th('순위')+th('단지',{l:1,ph:'이름'})+th('지역',{l:1,ph:'수지'})+th('합계',{ph:'~9',title:'6개 등급의 합. 6이 최상'})+GL.map(g=>th(g,{ph:'~2'})).join('')
+  +th('매매 중위',{unit:'억',ph:'~8억',title:'대표 평형(매매 최다) 최근 3개월 중위'})+th('평형',{ph:'59~85',title:'대표 평형 전용㎡'})+th('평당가<br>(전용, 만원)',{ph:'~4000',title:'매매 중위 ÷ 전용평(전용㎡÷3.3058). 흔히 말하는 공급면적 기준 평당가보다 25~30% 높게 나옴'})
+  +th('지역 대비',{ph:'~-5',title:'같은 시군구 대표 평형 평당가(전용) 중위 대비. 음수 = 더 쌈'})+th('전세가율',{ph:'60~'})+th('전년비')+th('하락기 낙폭',{title:'2021~22 고점 이후 최대 하락률'})
+  +th('재개발',{l:1,title:'본 단지가 정비구역 안이면 단계, 아니면 반경 안 조합설립 이후 구역 수'})+th('세대',{ph:'800~'})+th('연식',{ph:'~20'})+th('역',{l:1})+th('광역버스',{l:1})+th('초등학교',{l:1})+th('약점',{l:1})+'</tr>';
+ const rows=T.filter(r=>r.tier===TSEL).map(tRow);
+ tb.innerHTML=rows.map(x=>{const r=x.r,l=x.l,t=x.t,id=r.lot_id;const we=r.walk_eff??r.walk_m;const rng=(a,b)=>a!=null&&b!=null&&r.geo_n_dong>1?` <span class="muted" title="단지 안 ${r.geo_n_dong}개 동의 직선거리 범위. 등급은 중간 동 기준">(${Math.round(a)}~${Math.round(b)})</span>`:'';
+  let bus='';if(r.bus_stop){POPD['b'+id]=`<b>🚌 ${r.bus_stop}</b> · 단지에서 ${r.bus_stop_m}m<br>노선: ${r.bus_routes}<br>도착: ${r.bus_targets}<br><span class="muted">역 등급 = 정류장 도보 등급 + 1</span>`;bus=`<a href="#" onclick="pop(event,'b${id}');return false">🚌 ${Math.round(r.bus_stop_m)}m · ${String(r.bus_targets||'').replace('강남역','강남').replace('시청역','시청')}</a>`}
+  let sch='';if(r.school_name){const cross=r.school_roads>0;if(cross)POPD['s'+id]=`<b>${r.school_name}</b> ${Math.round(r.school_m)}m<br>건너는 큰길: ${r.school_road_names}<br><span class="muted">OpenStreetMap 4차로급 도로 기준, 단지 대표점→학교 직선</span>`;
+   sch=`${r.school_name.replace('초등학교','초')} ${Math.round(r.school_eff??r.school_m)}m${rng(r.geo_sc_min,r.geo_sc_max)}${cross?` <a href="#" onclick="pop(event,'s${id}');return false">⚠건넘</a>`:r.school_roads===0?' <span class="muted">✓</span>':''}`}
+  let rdc='';if(x.rdSelf){rdc=`<b>본 단지</b> ${x.rdSelf.group||x.rdSelf.stage||''}${LOCB[x.rdSelf.loc_src]||''}`}else if(x.nearN){rdc=`<span class="muted">근처 ${x.nearN}곳</span>`}
+  const st=r.station_name?`${r.station_name.replace(/ \S+선$/,'')} ${we?Math.round(we)+'m':''}${rng(r.geo_st_min,r.geo_st_max)}`:'';
+  return `<tr ${l?`onclick="if(!event.target.closest('a'))goTrend('${id}')" style="cursor:pointer"`:''}><td>${r.tier_rank}</td><td class="l"><b>${r.name}</b></td><td class="l">${(r.sgg_name||'').replace('경기도 ','')} ${r.umd}</td><td><b>${r.l1??''}</b></td>${GN.map(g=>`<td>${gb(r[g])}</td>`).join('')}
+  <td>${eok(x.price)}</td><td class="muted">${t?Math.round(t.area_type):''}</td><td>${x.pp?Math.round(x.pp).toLocaleString()+'만':'–'}</td>
+  <td class="${x.vs==null?'':x.vs<0?'dn':'up'}">${x.vs==null?'–':(x.vs*100).toFixed(0)+'%'}</td><td><b>${x.ratio==null?'–':(x.ratio*100).toFixed(0)+'%'}</b></td><td class="${cl(x.yoy)}">${pct(x.yoy)}</td><td class="muted">${x.dd==null?'–':(x.dd*100).toFixed(0)+'%'}</td>
+  <td class="l">${rdc}</td><td>${r.hh?Math.round(r.hh):''}</td><td>${l&&l.age!=null?l.age+'년':''}</td><td class="l">${st}</td><td class="l">${bus}</td><td class="l">${sch}</td><td class="l muted">${r.weak||''}</td></tr>`}).join('')||'<tr><td class="l muted" colspan="25">해당 단지 없음</td></tr>';
+ filterRow($('#ttbl'),'t');gsortApply($('#ttbl'));drawDongSum(T.map(tRow))}
+function drawDongSum(X){$('#dongBox').style.display='';const G={};X.forEach(x=>{if(!TORD[x.r.tier])return;const k=(x.r.sgg_name||'').replace('경기도 ','')+' '+x.r.umd;(G[k]=G[k]||[]).push(x)});
+ const rows=Object.entries(G).map(([k,xs])=>{const pps=xs.map(x=>x.pp).filter(v=>v);const c=n=>xs.filter(x=>x.r.tier===n).length;
+  return `<tr style="cursor:pointer" onclick="dongPick('${xs[0].r.umd}')"><td class="l">${k}</td><td>${c('1군')||''}</td><td>${c('2군')||''}</td><td>${c('3군')||''}</td><td>${eok(med(xs.map(x=>x.price).filter(v=>v)))}</td><td>${pps.length?Math.round(Math.min(...pps)).toLocaleString()+'~'+Math.round(Math.max(...pps)).toLocaleString():'–'}</td><td>${(v=>v==null?'–':(v*100).toFixed(0)+'%')(med(xs.map(x=>x.ratio).filter(v=>v!=null)))}</td><td class="${cl(med(xs.map(x=>x.yoy).filter(v=>v!=null)))}">${pct(med(xs.map(x=>x.yoy).filter(v=>v!=null)))}</td></tr>`});
+ const tb=$('#dsum');tb.innerHTML='<thead><tr>'+th('동네',{l:1,ph:'영통'})+th('1군')+th('2군')+th('3군')+th('매매 중위',{unit:'억'})+th('평당가 범위(전용, 만원)',{nf:1})+th('전세가율 중위')+th('전년비 중위')+'</tr></thead><tbody>'+rows.join('')+'</tbody>';
+ if(!GSORT.dsum)GSORT.dsum={i:1,asc:false};filterRow(tb,'d');gsortApply(tb)}
+function dongPick(umd){const inp=$('#ttbl thead tr.frow input[data-i="2"]');if(inp){inp.value=umd;inp.dispatchEvent(new Event('input'))}scrollTo({top:$('#ttbl').getBoundingClientRect().top+scrollY-80,behavior:'smooth'})}
+drawTiers();tab('tiers');
+legend();$('#rlg').innerHTML='정비구역 단계: '+RORD.map(k=>`<i style="background:${RCOL[k]}"></i>${k}`).join('')+` · 단지 반경 ${(D.redev||{}).nearKm}km 안 구역(본 단지 포함, 위치 못 찾은 구역 제외)<br><b>정비구역 자료 기준</b>: ${((D.redev||{}).status||{}).at||'?'} 수집 · 원자료(지자체 도시정비사업 통합자료)는 갱신이 느려 실제 인허가 단계보다 늦을 수 있음 · 구역 위치는 구역명 장소검색 결과(경계 아님), <span class="muted">(위치 근사)</span> = 법정동 중심으로 배치한 구역으로 '본 단지 재건축' 판정에서 제외`;
 const start=()=>{initMap();render();if(!ML)$('#map').innerHTML='<div class="nochart">지도 라이브러리를 불러오지 못했습니다 (인터넷 연결 필요)</div>'};
 if(D.kakaoKey&&window.kakao&&kakao.maps&&kakao.maps.load)kakao.maps.load(start);else start();
 </script></body></html>"""

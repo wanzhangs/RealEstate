@@ -24,6 +24,10 @@
 - 후보 이력(`data/screen/candidates_history.csv`)은 append-only — 행을 지우지 않는다.
 - 오래 걸리는 외부 조회(OSM 도로, 경기도 버스)는 결과를 data/screen/*.csv 에 누적하고 실행마다 한도까지만 이어서 한다.
 - 리포트의 모든 표는 머리글 클릭으로 오름/내림차순 정렬된다. 새 표를 추가할 때 `<thead>`/`<tbody>`를 갖추면 공통 정렬이 자동 적용된다.
+  후보군·동네 요약 표는 머리글 아래 칸에 조건(`~8억`, `60~`, `>=700`, 텍스트)을 넣어 거른다 (`filterRow()`).
+- 후보군 등급은 1(최상)~4(최하). 가중치 점수·추천 슬라이더는 폐지했다 (다시 넣지 않는다).
+- 수동 입력이 필요한 데이터(호가 등)는 개선하지 않는다. 무료·공개 API로 자동화되는 것만 추가한다.
+- 대단지 보정: 브이월드 건물(LT_C_SPBD)로 동별 위치를 받아 '중간 동' 기준 거리로 역·학교 등급을 매긴다 (data/screen/bldg_geo.csv).
 - 비공개 로그 없이도 원인을 볼 수 있게, Actions 작업 로그는 공개 API로 받을 수 있다:
   `curl -sL https://api.github.com/repos/wanzhangs/realestate/actions/jobs/<job_id>/logs`
 

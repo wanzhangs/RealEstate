@@ -88,8 +88,12 @@ def compute(cand: pd.DataFrame, cfg: dict, building: pd.DataFrame | None = None)
     dsr = df["d_" + work[0]["name"]] if work else df.get("dist_dsr_km")
     df["core_km"] = df[["d_" + a["name"] for a in core]].min(axis=1) if core else np.nan
     df["core_name"] = df[["d_" + a["name"] for a in core]].idxmin(axis=1).str[2:] if core else ""
-    df["g_school"] = [school_grade(m, r, cfg) for m, r in zip(df["school_m"], df.get("school_roads", pd.Series(np.nan, index=df.index)))]
-    df["g_station"] = [station_grade(w, b, cfg) for w, b in zip(df["walk_m"], df.get("bus_stop_m", pd.Series(np.nan, index=df.index)))]
+    # 대단지 보정: 동별 위치를 받은 단지는 '중간 동' 기준 거리로 등급 (없으면 대표점 값)
+    nanS = pd.Series(np.nan, index=df.index)
+    df["walk_eff"] = pd.to_numeric(df.get("geo_walk_mid", nanS), errors="coerce").fillna(df["walk_m"])
+    df["school_eff"] = pd.to_numeric(df.get("geo_sc_mid", nanS), errors="coerce").fillna(df["school_m"])
+    df["g_school"] = [school_grade(m, r, cfg) for m, r in zip(df["school_eff"], df.get("school_roads", nanS))]
+    df["g_station"] = [station_grade(w, b, cfg) for w, b in zip(df["walk_eff"], df.get("bus_stop_m", nanS))]
     df["g_hh"] = [hh_grade(h, cfg) for h in df["hh"]]
     df["g_shuttle"] = [SHUTTLE.get(round(float(s), 1), WORST) if not _nan(s) else WORST for s in df["sam_score"]]
     df["g_dsr"] = [min(bins(d, T["dsr_km"]), WORST) for d in dsr]
@@ -111,6 +115,7 @@ def compute(cand: pd.DataFrame, cfg: dict, building: pd.DataFrame | None = None)
 
 TIER_COLS = ["tier", "tier_rank", "l1", *GRADES, "weak", "lot_id", "name", "sgg_name", "umd", "jibun", "build_year", "hh",
              "school_name", "school_m", "school_roads", "school_road_names", "station_name", "walk_m", "walk_method",
+             "walk_eff", "school_eff", "geo_n_dong", "geo_st_min", "geo_st_max", "geo_sc_min", "geo_sc_max",
              "bus_stop", "bus_stop_m", "bus_routes", "bus_targets", "shuttle_region", "sam_score", "hyn_score",
              "core_name", "core_km", "liq_pct", "max_drawdown_pct", "x", "y"]
 

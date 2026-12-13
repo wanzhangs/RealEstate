@@ -16,6 +16,7 @@ APPEND = {
     "data/screen/bus_stops.csv": "lot_id",
     "data/screen/school_roads.csv": "key",
     "data/building.csv": "lot_id",
+    "data/screen/bldg_geo.csv": "lot_id",
 }
 ORDER = {"1군": 1, "2군": 2, "3군": 3}
 
