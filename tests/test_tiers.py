@@ -74,7 +74,7 @@ def test_redev_scenario_and_pnu():
     assert R.pnu("1138010300", "180-12") == "1138010300101800012"
     sc = R.scenario(price=50000, land_ar=33, area=45, build_year=1990, land_won=8_000_000, newp=120000, years=6, cfg=R.DEFAULT)
     base = sc[1]
-    assert abs(base["jongjeon"] - (33 * 8_000_000 * 1.5 / 1e4 + 45 * 1_500_000 * 0.1 / 1e4)) < 1
+    assert abs(base["jongjeon"] - (33 * 8_000_000 * 0.85 / 1e4 + 45 * 1_500_000 * 0.1 / 1e4)) < 1
     assert base["burden"] == base["member"] - base["jongjeon"]
     assert sc[0]["ratio"] < sc[1]["ratio"] < sc[2]["ratio"]
 
@@ -133,3 +133,13 @@ def test_osmbldg_name_then_fallback():
     ob2 = OSMBldg(KV0({"osmb:37.00000,127.00000": [{"c": [37.0 + i * 0.0003, 127.0], "b": "apartments", "p": {}} for i in range(4)]}))
     d2, how2 = ob2.buildings(37.0, 127.0, "아무단지", 900)
     assert how2 == "근사" and len(d2) == 4
+
+
+def test_land_unit_prices():
+    from aptscreen.redev_value import land_unit_prices
+    rows = [{"sgg": "11440", "umd": "망원동", "jimok": "대", "area": 100.0, "price": 150000.0, "share": "", "cancelled": False}] * 3 + \
+           [{"sgg": "11440", "umd": "망원동", "jimok": "전", "area": 100.0, "price": 1.0, "share": "", "cancelled": False},
+            {"sgg": "11440", "umd": "망원동", "jimok": "대", "area": 100.0, "price": 1.0, "share": "지분", "cancelled": False}]
+    umd, sgg = land_unit_prices(rows)
+    assert umd[("11440", "망원동")] == 15_000_000          # 15억/100㎡ = 1,500만원/㎡
+    assert "11440" not in sgg                               # 시군구는 5건 이상일 때만

@@ -1,14 +1,15 @@
 """재개발 구역 업사이드 추정 (프린세스복식 '공시가 x 배수' 프리미엄을 보완한 모델).
 
 구역 안 빌라(연립다세대) 실거래마다
-  종전자산 추정 = 대지권면적 x 개별공시지가 x k_토지 + 건물 잔존가치
+  종전자산 추정 = 대지권면적 x 같은 법정동 토지(대지) 실거래 단가 x k + 건물 잔존가치
   조합원(우선공급)가 = 인근 신축 84㎡ 시세 x 할인율
   분담금 = 조합원가 - 종전자산 추정
   총투입 = 매수가 + 분담금 + 취득세 + 기회비용(금리 x 잔여기간)
   업사이드 = 신축 시세 - 총투입,  비중 = 업사이드 / 총투입,  연환산 = (1+비중)^(1/잔여기간) - 1
-을 보수/기준/낙관 3개 시나리오로 계산. 참고로 프린세스복식(매매가 - 공시가 x 1.85)도 함께 남김.
+을 보수/기준/낙관 3개 시나리오로 계산.
 
-자료: 국토부 연립다세대 매매 실거래(대지권면적 포함, DATA_GO_KR_KEY), 브이월드 개별공시지가·공동주택가격(VWORLD_KEY),
+자료: 국토부 연립다세대 매매 실거래(대지권면적 포함)·토지 매매 실거래(DATA_GO_KR_KEY),
+      (브이월드 공시지가는 GitHub Actions 해외 IP 차단으로 쓰지 않음 -> 토지 실거래 단가로 대체),
       아파트 매매 실거래 캐시(신축 시세), 정비구역(data/redev.csv), 도심복합 구역 시드(data/gongju_zones.csv).
 한계: 구역 경계가 없어 '구역 중심 반경 r 안 지번'으로 근사. 권리산정기준일·현금청산 여부는 구역별 확인 필요.
 """
@@ -27,6 +28,7 @@ import requests
 from .util import KV, QuotaExceeded, redact, current_ym, haversine_m, shift_ym, ym_range
 
 RH_URL = "https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade"
+LAND_URL = "https://apis.data.go.kr/1613000/RTMSDataSvcLandTrade/getRTMSDataSvcLandTrade"
 VW = "https://api.vworld.kr/ned/data"
 
 DEFAULT = {
@@ -37,7 +39,7 @@ DEFAULT = {
     "max_zones": 60,
     "stages": ["구역지정", "추진위", "조합설립", "사업시행인가", "관리처분"],   # 착공 이후는 입주권 시장이라 제외
     "kinds": ["재개발"],          # kind 에 이 글자가 있는 구역 (재건축은 아파트 시세로 이미 추적)
-    "k_land": [1.3, 1.5, 1.8],    # 보수/기준/낙관: 감정가 ≈ 개별공시지가 x k
+    "k_land": [0.75, 0.85, 0.95], # 보수/기준/낙관: 감정가(토지분) ≈ 동네 대지 실거래 단가 x k
     "member_discount": [0.85, 0.80, 0.75],   # 조합원가 = 신축 시세 x 이 값
     "new_price_adj": [0.95, 1.0, 1.05],      # 신축 시세 가정
     "bldg_won_per_m2": 1_500_000, "bldg_life": 40,
@@ -121,6 +123,50 @@ class RHTrade:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
         return rows
+
+
+class LandTrade(RHTrade):
+    """토지 매매 실거래 (XML). 대지(지목 '대') 거래의 ㎡당 단가. 결과는 cache/molit_land/<sgg>/<ym>.jsonl."""
+
+    def __init__(self, key: str, kv: KV, cache_dir: str | Path, daily_limit: int = 9000):
+        super().__init__(key, kv, cache_dir, LAND_URL, daily_limit)
+        self.root = Path(cache_dir) / "molit_land"
+
+    def _items(self, sgg: str, ym: str) -> list[dict]:
+        out, page = [], 1
+        while True:
+            self.kv.hit("molit", self.limit)
+            r = self.s.get(self.url, params={"serviceKey": self.key, "LAWD_CD": sgg, "DEAL_YMD": ym,
+                                             "pageNo": page, "numOfRows": 1000}, timeout=30)
+            r.raise_for_status()
+            root = self.ET.fromstring(r.content)
+            if root.tag == "OpenAPI_ServiceResponse":
+                msg = (root.findtext(".//returnAuthMsg") or "") + (root.findtext(".//errMsg") or "")
+                if "LIMITED" in msg.upper():
+                    raise QuotaExceeded("molit_land")
+                raise RuntimeError(f"토지 실거래 API 오류: {msg}")
+            items = root.findall(".//item")
+            for el in items:
+                t = lambda k: (el.findtext(k) or "").strip()  # noqa: E731
+                out.append({"sgg": sgg, "umd": t("umdNm"), "jimok": t("jimok"), "use": t("landUse"),
+                            "area": _num(t("dealArea")), "price": _num(t("dealAmount")),
+                            "share": t("shareDealingType"), "cancelled": bool(t("cdealType")), "direct": t("dealingGbn") == "직거래"})
+            if not items or len(out) >= int(root.findtext(".//totalCount") or 0):
+                return out
+            page += 1
+
+
+def land_unit_prices(rows: list[dict]) -> tuple[dict, dict]:
+    """대지(지목 '대')·지분거래 아님·30~1000㎡ 거래의 원/㎡ 중위: (법정동별, 시군구별)."""
+    ok = [r for r in rows if r["jimok"] == "대" and not r["cancelled"] and not r["share"] and r["area"] == r["area"]
+          and 30 <= (r["area"] or 0) <= 1000 and r["price"]]
+    by_umd, by_sgg = {}, {}
+    for r in ok:
+        u = r["price"] * 1e4 / r["area"]
+        by_umd.setdefault((r["sgg"], r["umd"]), []).append(u)
+        by_sgg.setdefault(r["sgg"], []).append(u)
+    med = lambda d, n: {k: float(np.median(v)) for k, v in d.items() if len(v) >= n}  # noqa: E731
+    return med(by_umd, 3), med(by_sgg, 5)
 
 
 class VWorld:
@@ -250,11 +296,11 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
     C = {**DEFAULT, **(cfg.get("redev_value") or {})}
     if not C["enabled"]:
         return {"ok": False, "msg": "꺼짐"}
-    key, vkey = os.environ.get("DATA_GO_KR_KEY"), os.environ.get("VWORLD_KEY")
-    if not key or not vkey:
-        return {"ok": False, "msg": "DATA_GO_KR_KEY/VWORLD_KEY 없음"}
+    key = os.environ.get("DATA_GO_KR_KEY")
+    if not key:
+        return {"ok": False, "msg": "DATA_GO_KR_KEY 없음"}
     rh = RHTrade(key, kv, cache_dir)
-    vw = VWorld(vkey, kv, os.environ.get("VWORLD_DOMAIN", "https://wanzhangs.github.io"))
+    ld = LandTrade(key, kv, cache_dir)
     sigungu = pd.read_csv(data_dir / "sigungu.csv", dtype={"code": str}, encoding="utf-8-sig")
     zones = load_zones(data_dir)
     if zones.empty:
@@ -298,17 +344,19 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
             dongs = {d for d in dongs if d}
             newp, nn = new_build_price(apt, sggs, C, year)
             yrs = YEARS.get(str(z.get("group")), 7.0)
-            tr = []
+            tr, lt = [], []
             try:
                 for s in sggs:
                     for ym in yms:
                         tr.extend(rh.month(s, ym, ym in recent))
+                        lt.extend(ld.month(s, ym, ym in recent))
             except (requests.RequestException, RuntimeError) as e:
                 errs.append(redact(f"{z['zone']}: 연립다세대 실거래 {str(e)[:200]}"))
                 if len(errs) >= 3 and len({x.split(': ', 1)[1] for x in errs[-3:]}) == 1:
                     log(f"  [중단] 같은 오류 반복: {e}")
                     break
                 continue
+            lu_umd, lu_sgg = land_unit_prices(lt)
             near = []
             for t in tr:
                 if t["cancelled"] or t["direct"] or not t["price"] or not t["land_ar"]:
@@ -318,14 +366,11 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
                 g = kakao.geocode(f"{names.get(t['sgg'], '')} {t['umd']} {t['jibun']}")
                 if not g or haversine_m(z["lat"], z["lon"], g["y"], g["x"]) > C["zone_radius_m"]:
                     continue
-                pn = pnu(g.get("b_code") or (t["sgg"] + t["umd_cd"]), t["jibun"])
-                lw = vw.safe(vw.land_price, pn, year) if pn else np.nan
-                ap = vw.safe(vw.apt_price_per_m2, pn, year) if pn else np.nan
-                princess = t["price"] - ap * t["area"] * C["princess_mult"]["apt"] / 1e4 if ap == ap else np.nan
+                lw = lu_umd.get((t["sgg"], t["umd"]), lu_sgg.get(t["sgg"], np.nan))   # 원/㎡
+                lw_src = "동" if (t["sgg"], t["umd"]) in lu_umd else "시군구" if t["sgg"] in lu_sgg else ""
                 rec = {"zone": z["zone"], "src": z["src"], "date": t["date"], "umd": t["umd"], "jibun": t["jibun"], "name": t["name"],
                        "price": t["price"], "area": t["area"], "land_ar": t["land_ar"], "build_year": t["build_year"],
-                       "land_won_m2": lw, "gongsi_won_m2": ap, "princess_premium": princess,
-                       "princess_ratio": t["price"] / (ap * t["area"] / 1e4) if ap == ap and ap > 0 else np.nan,
+                       "land_won_m2": lw, "land_src": lw_src,
                        "new84": newp, "years": yrs,
                        "after_base_date": bool(z.get("base_date")) and t["date"] > str(z.get("base_date"))}
                 if lw == lw and newp == newp:
@@ -346,7 +391,7 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
                           "ratio_med": base.median() if len(base) else np.nan,
                           "ratio_hi": d["ratio_낙관"].median() if "ratio_낙관" in d else np.nan,
                           "annual_med": d["annual_기준"].median() if "annual_기준" in d else np.nan,
-                          "princess_med": d["princess_premium"].median() if len(d) else np.nan,
+                          "land_won_m2_med": d["land_won_m2"].median() if len(d) else np.nan,
                           "cash_risk": int(d["after_base_date"].sum()) if len(d) else 0,
                           "base_date": z.get("base_date", "")})
             log(f"  {z['zone']}: 거래 {len(d)}건, 신축84 {newp if newp == newp else '-'}만원, 업사이드(기준) {zrows[-1]['ratio_med']}")
@@ -357,4 +402,4 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
     pd.DataFrame(rows).to_csv(out / "trades.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(zrows).to_csv(out / "zones.csv", index=False, encoding="utf-8-sig")
     return {"ok": bool(zrows), "zones": len(zrows), "trades": len(rows), "with_upside": int(sum(1 for z in zrows if z["ratio_med"] == z["ratio_med"])),
-            "errors": errs[:5], "vworld_errors": vw.errors, "vworld_calls": None}
+            "errors": errs[:5]}
