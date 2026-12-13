@@ -114,3 +114,22 @@ def test_bldggeo_match_by_name():
                                       {"p": {"buld_nm": "성복초등학교"}, "c": [37.001, 127.0]}]
     vb = VWorldBldg("k", kv)
     assert vb.buildings(37.0, 127.0, "성복역롯데캐슬골드타운", "100") == [(37.0, 127.0)]
+
+
+def test_osmbldg_name_then_fallback():
+    from aptscreen.bldggeo import OSMBldg
+
+    class KV0:
+        def __init__(self, d): self.d = d
+        def has(self, k): return k in self.d
+        def get(self, k): return self.d[k]
+        def set(self, k, v): self.d[k] = v
+    feats = [{"c": [37.0, 127.0], "b": "apartments", "p": {"name": "롯데캐슬골드타운 101동"}},
+             {"c": [37.0005, 127.0], "b": "apartments", "p": {"name": "롯데캐슬골드타운 102동"}},
+             {"c": [37.001, 127.0], "b": "school", "p": {"name": "성복초등학교"}}]
+    ob = OSMBldg(KV0({"osmb:37.00000,127.00000": feats}))
+    d, how = ob.buildings(37.0, 127.0, "성복역롯데캐슬골드타운", 1000)
+    assert how == "이름" and len(d) == 2
+    ob2 = OSMBldg(KV0({"osmb:37.00000,127.00000": [{"c": [37.0 + i * 0.0003, 127.0], "b": "apartments", "p": {}} for i in range(4)]}))
+    d2, how2 = ob2.buildings(37.0, 127.0, "아무단지", 900)
+    assert how2 == "근사" and len(d2) == 4

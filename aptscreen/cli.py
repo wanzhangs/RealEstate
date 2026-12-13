@@ -280,7 +280,7 @@ def _fill_geo(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
     """단지 동별 위치(브이월드 건물)로 역·학교 거리 범위를 구해 data/screen/bldg_geo.csv 에 누적. 실행마다 geo_per_run 곳."""
     import json as _json
     import requests as _rq
-    from .bldggeo import VWorldBldg, spread
+    from .bldggeo import OSMBldg, spread
     from .redev_value import pnu as _pnu
     from .tracker import lot_id
     from .util import redact
@@ -289,11 +289,11 @@ def _fill_geo(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
     cols = ["lot_id", "n_dong", "st_min", "st_mid", "st_max", "st_rep", "sc_min", "sc_mid", "sc_max", "sc_rep", "walk_mid", "status"]
     have = pd.read_csv(f, dtype={"lot_id": str}, encoding="utf-8-sig") if f.exists() else pd.DataFrame(columns=cols)
     cand["lot_id_"] = [lot_id(str(s), u, str(j)) for s, u, j in zip(cand["sgg"], cand["umd"], cand["jibun"])]
-    key, kakao_ok = os.environ.get("VWORLD_KEY"), bool(os.environ.get("KAKAO_REST_KEY"))
+    kakao_ok = bool(os.environ.get("KAKAO_REST_KEY"))
     todo = cand[~cand["lot_id_"].isin(set(have["lot_id"].astype(str)))].head(int(cfg["tiers"].get("geo_per_run", 300)))
     new, err, fails, vb = [], "", 0, None
-    if key and kakao_ok and len(todo):
-        vb, kk = VWorldBldg(key, ctx.kv, os.environ.get("VWORLD_DOMAIN", "https://wanzhangs.github.io")), ctx.kakao()
+    if kakao_ok and len(todo):
+        vb, kk = OSMBldg(ctx.kv), ctx.kakao()
         names = dict(zip(*[pd.read_csv(Path(cfg["paths"]["data"]) / "sigungu.csv", dtype={"code": str}, encoding="utf-8-sig")[c] for c in ("code", "name")]))
         import time as _t
         dl = _budget(cfg)
@@ -301,7 +301,9 @@ def _fill_geo(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
             if _t.time() > dl:
                 break
             try:
-                dongs = vb.buildings(float(r["y"]), float(r["x"]), str(r["name"]), str(r["jibun"]))
+                hh_ = pd.to_numeric(r.get("households"), errors="coerce")
+                res = vb.buildings(float(r["y"]), float(r["x"]), str(r["name"]), hh_)
+                dongs, how = (res if res else (None, ""))
                 if dongs is None:
                     fails += 1
                     err = vb.err or "PNU 없음"
@@ -321,7 +323,7 @@ def _fill_geo(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
                 new.append({"lot_id": r["lot_id_"], "n_dong": len(dongs),
                             **{f"st_{k}": round(a[k]) if a else np.nan for k in ("min", "mid", "max", "rep")},
                             **{f"sc_{k}": round(b[k]) if b else np.nan for k in ("min", "mid", "max", "rep")},
-                            "walk_mid": round(walk_mid) if walk_mid == walk_mid else np.nan, "status": "ok" if dongs else "건물 없음"})
+                            "walk_mid": round(walk_mid) if walk_mid == walk_mid else np.nan, "status": how or "건물 없음"})
             except QuotaExceeded:
                 err = "일일 한도"
                 break
@@ -338,7 +340,7 @@ def _fill_geo(cand: pd.DataFrame, d: Path, ctx) -> pd.DataFrame:
         cand["geo_" + c] = cand["lot_id_"].map(m[c]) if c in m else np.nan
     (d / "diag_geo.json").write_text(redact(_json.dumps({"date": TR.today(), "done": len(new), "known": int(cand["geo_n_dong"].notna().sum()),
                                                         "total": len(cand), "fails": fails, "last_error": err,
-                                                        "sample_keys": getattr(vb, "keys", []) if vb is not None else []}, ensure_ascii=False)), encoding="utf-8")
+                                                        "source": "OpenStreetMap"}, ensure_ascii=False)), encoding="utf-8")
     print(f"동별 위치: 이번 {len(new)}곳, 누적 {int(cand['geo_n_dong'].notna().sum())}/{len(cand)}" + (f" (오류: {redact(err)})" if err else ""))
     return cand.drop(columns="lot_id_")
 
