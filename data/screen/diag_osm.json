@@ -1,1 +1,1 @@
-{"date": "2026-12-13", "todo": 144, "done": 31, "calls": 20, "known": 802, "total": 915, "stopped": false, "last_error": "maps.mail.ru: 504 Server Error: Gateway Timeout for url: https://maps.mail.ru/osm/tools/overpass/api/interpreter"}
+{"date": "2026-12-13", "todo": 113, "done": 80, "calls": 92, "known": 882, "total": 915, "stopped": false, "last_error": "maps.mail.ru: 504 Server Error: Gateway Time-out for url: https://maps.mail.ru/osm/tools/overpass/api/interpreter"}
