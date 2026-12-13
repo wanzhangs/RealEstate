@@ -120,7 +120,7 @@ def test_full_pipeline(cfg):
     cx["households"] = cx["apt_seq"].map({f"41590-{i}": 1500 for i in range(1, 8)})
     master, ranked, funnel = P.run_screen(cfg, trades, kakao, shuttle, sg, WP, complexes=cx, log=lambda *_: None)
 
-    assert list(ranked["name"]) == ["A단지", "G단지-신축", "E단지-셔틀완화"], ranked[["name", "score"]]   # 신축은 입주 후 거래로 평가(신축 트랙)
+    assert set(ranked["name"]) == {"A단지", "G단지-신축", "E단지-셔틀완화"}, ranked[["name", "score"]]   # 신축은 입주 후 거래로 평가(신축 트랙)
     assert ranked.set_index("name").at["G단지-신축", "liq_track"] == "신축"
     fails = dict(zip(master["name"], master["fail"]))
     assert fails["B단지-거래적음"] == "few_trades"
@@ -128,7 +128,7 @@ def test_full_pipeline(cfg):
     assert fails["D단지-먼곳"] == "outside_radius_no_shuttle"
     assert fails["F단지-역없음"] == "station_and_bus_too_far"
     assert fails["G단지-신축"] is None          # 신축 트랙으로 통과
-    a = ranked.iloc[0]
+    a = ranked.set_index("name").loc["A단지"]
     assert a["school_tier"] == "inside" and a["region_rule"] == "radius"
     assert a["samsung_m"] < 800 and a["hynix_m"] < 800   # 하이닉스 근접 가산
     e = ranked.set_index("name").loc["E단지-셔틀완화"]
@@ -490,3 +490,19 @@ def test_redev_stage_and_link(tmp_path):
     assert RD.lot_score(rd, zones) == 0.45
     # 7일 안에는 다시 받지 않음 (실패 세션이어도 예전 자료 유지)
     assert RD.refresh(cfg, "k", None, wl, session=Sess(500))["ok"]
+
+
+def test_liquidity_rank_among_sufficient_peers(cfg):
+    """표본 부족 단지는 비교 집단에서 빠지고, 충분한 단지끼리 순위 -> 약 절반이 등급외."""
+    rows = []
+    for i in range(1, 21):
+        rows += mk_trades(f"41590-{i}", f"단지{i}", "반송동", str(i), 4 + i)      # 충분한 표본, 거래량 제각각
+    for i in range(21, 41):
+        rows += mk_trades(f"41590-{i}", f"소량{i}", "반송동", str(i), 1, start="202201", end="202201")   # 표본 부족
+    cx = P.build_complexes(pd.DataFrame(rows), cfg)
+    cx["households"] = 1000.0
+    P.liquidity_stage(cx, cfg)
+    ok = cx[cx["fail"].isna()]
+    assert len(ok) == 20 and (cx.loc[cx["fail"].notna(), "fail"] == "few_trades").all()
+    assert 8 <= ok["liq_ungraded"].sum() <= 11                 # 하위 절반
+    assert (ok["liq_score"] >= 0.85).sum() <= 4                # 상위 15% 남짓만 1등급

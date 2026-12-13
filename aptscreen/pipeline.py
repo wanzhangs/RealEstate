@@ -365,28 +365,31 @@ def liquidity_stage(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     df["turnover_post"] = yr(df["n_post"], df["post_months"].replace(0, np.nan))
     new = df["build_year"] > maxby
     df["liq_track"] = np.where(new, "신축", "하락기")
-    base = df["households"].isna() | (df["households"] >= L["min_households"])
-    mp = int(L.get("min_peers", 5))
-    # A: 구축=하락기, 신축=입주 후 (신축끼리 비교). 세대수 미확인이면 거래 건수로
-    a_val = pd.Series(np.where(new, df["turnover_post"], df["turnover_annual"]), index=df.index)
-    a_cnt = pd.Series(np.where(new, df["n_post"], df["n_trades"]), index=df.index).astype(float)
-    a_old = _peer_pct(df, a_val.where(df["households"].notna(), np.nan), base & ~new, mp)
-    a_new = _peer_pct(df, a_val.where(df["households"].notna(), np.nan), base & new, mp)
-    unk = df["households"].isna()
-    a_unk = (_peer_pct(df, a_cnt, base & ~new, mp).fillna(_peer_pct(df, a_cnt, base & new, mp))).where(unk)   # 세대수 모르면 거래 건수 순위
-    df["liq_a"] = a_old.fillna(a_new).fillna(a_unk)
-    b_k = _peer_pct(df, df["turnover_recent"].where(~unk, np.nan), base, mp)
-    b_u = _peer_pct(df, df["n_recent"].astype(float), base, mp).where(unk)
-    df["liq_b"] = b_k.fillna(b_u)
-    df["liq_score"] = df[["liq_a", "liq_b"]].max(axis=1)
-    df["liq_pct"] = df["liq_score"]          # 예전 열 이름 호환 (리포트·탈락 사유)
-    df["hh_known"] = df["households"].notna()
-
+    # 1) 데이터 문제만 OUT: 500세대 미만 · 신축 관찰(입주 18개월 미만) · 표본 부족
     since = df["first_ym"].map(lambda f: len(ym_range(f, current_ym())) - 1 if isinstance(f, str) else 0) if "first_ym" in df else 0
     _fail(df, df["households"].isna() | (df["households"] >= L["min_households"]), "small_households")
     _fail(df, ~new | (pd.Series(since, index=df.index) >= int(L.get("new_min_months", 18))), "new_observing")
     a_n = pd.Series(np.where(new, df["n_post"], df["n_trades"]), index=df.index)
     _fail(df, (a_n >= L["min_trades_window"]) | (df["n_recent"] >= int(L.get("min_trades_recent", 6))), "few_trades")
+    # 2) 비교 집단 = 같은 시군구에서 표본이 충분한 단지만 (표본 부족 단지가 분모에 끼면 순위가 부풀려짐)
+    base = df["fail"].isna()
+    mp = int(L.get("min_peers", 5))
+    unk = df["households"].isna()
+    # A: 구축=하락기, 신축=입주 13~36개월 (신축끼리 비교). 세대수 미확인이면 거래 건수로
+    a_val = pd.Series(np.where(new, df["turnover_post"], df["turnover_annual"]), index=df.index)
+    a_cnt = pd.Series(np.where(new, df["n_post"], df["n_trades"]), index=df.index).astype(float)
+    a_old = _peer_pct(df, a_val.where(~unk, np.nan), base & ~new, mp)
+    a_new = _peer_pct(df, a_val.where(~unk, np.nan), base & new, mp)
+    a_unk = (_peer_pct(df, a_cnt, base & ~new, mp).fillna(_peer_pct(df, a_cnt, base & new, mp))).where(unk)
+    df["liq_a"] = a_old.fillna(a_new).fillna(a_unk)
+    b_k = _peer_pct(df, df["turnover_recent"].where(~unk, np.nan), base, mp)
+    b_u = _peer_pct(df, df["n_recent"].astype(float), base, mp).where(unk)
+    df["liq_b"] = b_k.fillna(b_u)
+    # 3) 환금성 = max(A,B) 를 같은 시군구 안에서 다시 순위 -> 상위 15%가 실제로 15%가 되게 (좋은 쪽 인정은 유지)
+    best = df[["liq_a", "liq_b"]].max(axis=1)
+    df["liq_score"] = _peer_pct(df, best, base, mp)
+    df["liq_pct"] = df["liq_score"]          # 예전 열 이름 호환
+    df["hh_known"] = ~unk
     df["liq_ungraded"] = df["liq_score"].isna() | (df["liq_score"] < L["out_below"])   # 시군구 하위 절반 = 등급외 (탈락 아님, 표에는 남김)
     return df
 
