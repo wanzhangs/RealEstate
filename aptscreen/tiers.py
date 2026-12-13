@@ -108,7 +108,7 @@ def compute(cand: pd.DataFrame, cfg: dict, building: pd.DataFrame | None = None)
     df.loc[ok, "tier"] = np.where(mx <= T["tier1_max_grade"], "1군",
                                   np.where((mx <= 3) & (threes <= T["tier2_max_threes"]), "2군", "3군"))
     df["weak"] = [", ".join(LABEL[g] for g in GRADES if not _nan(r[g]) and r[g] >= 3) for _, r in df.iterrows()]
-    df = df.sort_values(["tier", "l1", "liq_pct"], ascending=[True, True, False]).reset_index(drop=True)
+    df = df.sort_values(["tier", "l1", "hh", "liq_pct"], ascending=[True, True, False, False]).reset_index(drop=True)   # 같은 합이면 세대 많은 단지 먼저
     df["tier_rank"] = df.groupby("tier").cumcount() + 1
     return df
 
