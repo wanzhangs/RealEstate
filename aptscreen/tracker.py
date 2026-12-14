@@ -174,23 +174,30 @@ def update(cfg: dict, sale_api, rent_api, months: list[str], seen: str, log=prin
     codes = sgg_codes(wl, history=hist)
     sale_rows, rent_rows = [], []
     failed = []
+    streak, down = 0, False      # 연속 실패가 이어지면 API 장애로 보고 남은 지역은 캐시로 (일일 실행 40분 제한 보호)
     from .util import QuotaExceeded
     for i, sgg in enumerate(codes, 1):
         for ym in months:
             for api, bucket in ((sale_api, sale_rows), (rent_api, rent_rows)):
                 if api is None:
                     continue
-                try:
-                    api.sync_month(sgg, ym, force=ym >= shift_ym(current_ym(), -2))
-                except QuotaExceeded:
-                    raise
-                except Exception as e:  # noqa: BLE001  한 지역·한 달 실패가 전체를 멈추지 않게 (캐시된 값은 그대로 사용)
-                    failed.append(f"{sgg}/{ym}")
-                    log(f"  [건너뜀] {sgg} {ym}: {str(e)[:150]}")
+                if not down:
+                    try:
+                        api.sync_month(sgg, ym, force=ym >= shift_ym(current_ym(), -2))
+                        streak = 0
+                    except QuotaExceeded:
+                        raise
+                    except Exception as e:  # noqa: BLE001  한 지역·한 달 실패가 전체를 멈추지 않게 (캐시된 값은 그대로 사용)
+                        failed.append(f"{sgg}/{ym}")
+                        streak += 1
+                        log(f"  [건너뜀] {sgg} {ym}: {str(e)[:150]}")
+                        if streak >= int(cfg.get("tracker", {}).get("max_fail_streak", 3)):
+                            down = True
+                            log("  [중단] 실거래 API 연속 실패 -> 서비스 장애로 보고 남은 지역은 받아둔 자료로 리포트 (다음 실행에서 이어서)")
                 bucket += api.read_month(sgg, ym)
         log(f"  [{i}/{len(codes)}] {sgg} {months[0]}~{months[-1]}")
     total = len(codes) * len(months) * ((sale_api is not None) + (rent_api is not None))
-    if total and len(failed) == total:
+    if total and len(failed) == total and not down:
         raise RuntimeError("모든 지역 수집 실패 - API 키/서비스 상태 확인 필요")
     out = {}
     for _, lot in wl.iterrows():

@@ -416,6 +416,23 @@ def test_update_skips_failed_region(tmp_path, monkeypatch):
     assert res["41597-반송동-100"] == (1, 0) and res["41117-반송동-100"] == (0, 0)
 
 
+def test_update_stops_on_api_outage(tmp_path, monkeypatch):
+    """API 장애(연속 실패) -> 남은 지역은 더 부르지 않고 받아둔 자료로 진행, 예외 없이 끝남."""
+    from aptscreen import tracker as TR
+    monkeypatch.chdir(tmp_path)
+    cfg = json.loads(json.dumps(DEFAULTS))
+    cand = pd.DataFrame([{"name": f"A{i}", "also_named": "", "sgg": g, "sgg_name": "x", "umd": "반송동", "jibun": str(100 + i), "score": 90.0}
+                         for i, g in enumerate(("41597", "41117", "41135", "41131", "41133"))])
+    TR.init_watchlist(cfg, cand)
+    calls = []
+    class Down(FakeApi):
+        def sync_month(self, sgg, ym, force=False):
+            calls.append(sgg)
+            raise RuntimeError("연결 끊김")
+    TR.update(cfg, Down({}), None, ["202612"], "2026-12-10", log=lambda *_: None)
+    assert len(calls) == 3
+
+
 def test_ring_score_and_anchor_overlap():
     rs = P.ring_score
     assert rs(5, [10, 20, 30]) == 1 and abs(rs(20, [10, 20, 30]) - 2 / 3) < 1e-9 and abs(rs(30, [10, 20, 30]) - 1 / 3) < 1e-9
