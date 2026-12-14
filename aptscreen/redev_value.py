@@ -305,7 +305,7 @@ def scenario(price, land_ar, area, build_year, land_won, newp, years, cfg) -> li
     return out
 
 
-def zone_villas(z, kakao, bldg, C, names: dict) -> list[dict]:
+def zone_villas(z, kakao, bldg, C, names: dict, diag: dict | None = None) -> list[dict]:
     """건축물대장 근사: 구역 중심 반경 안 격자점의 지번 -> 표제부에서 다세대·연립 건물 -> 세대 단위 대지지분·전용 근사."""
     from .bldg import _f
     r, step = C["zone_radius_m"], C["grid_m"]
@@ -313,27 +313,38 @@ def zone_villas(z, kakao, bldg, C, names: dict) -> list[dict]:
     dlat, dlon = step / 111000, step / (111000 * math.cos(math.radians(lat0)))
     n = int(r // step)
     lots = {}
+    D = diag if diag is not None else {}
+    D.update(pts=0, no_jibun=0, lots=0, titled=0, villas=0, purposes={})
     for i in range(-n, n + 1):
         for j in range(-n, n + 1):
             if (i * step) ** 2 + (j * step) ** 2 > r * r:
                 continue
             x, y = lon0 + j * dlon, lat0 + i * dlat
+            D["pts"] += 1
             a = kakao.jibun_at(x, y)
             if not a:
+                D["no_jibun"] += 1
                 continue
             b = kakao.b_code(x, y)
             if b:
                 lots.setdefault((b, a["jibun"]), a["umd"])
     out = []
+    D["lots"] = len(lots)
     for (b, jb), umd in lots.items():
         from .bldg import split_jibun
         plat, bun, ji = split_jibun(jb)
         if not bun:
             continue
         rows = bldg._get("getBrTitleInfo", {"sigunguCd": b[:5], "bjdongCd": b[5:10], "platGbCd": plat, "bun": bun, "ji": ji})
+        if rows:
+            D["titled"] += 1
+        for x in rows:
+            k = f"{x.get('mainPurpsCdNm', '')}/{str(x.get('etcPurps', ''))[:12]}"
+            D["purposes"][k] = D["purposes"].get(k, 0) + 1
         vs = [x for x in rows if any(w in f"{x.get('mainPurpsCdNm', '')} {x.get('etcPurps', '')}" for w in C["villa_words"])]
         if not vs:
             continue
+        D["villas"] += 1
         hh = sum(_f(x.get("hhldCnt")) or _f(x.get("hoCnt")) or 0 for x in vs)
         plat_ar = max(_f(x.get("platArea")) or 0 for x in vs)
         tot = sum(_f(x.get("totArea")) or 0 for x in vs)
@@ -431,7 +442,11 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
             near = []
             if not tr:
                 try:
-                    for v in zone_villas(z, kakao, bl, C, names):
+                    dg: dict = {}
+                    vlist = zone_villas(z, kakao, bl, C, names, dg)
+                    top = sorted(dg.get("purposes", {}).items(), key=lambda kv: -kv[1])[:4]
+                    log(f"    격자 {dg.get('pts')}점(지번 없음 {dg.get('no_jibun')}) -> 지번 {dg.get('lots')} -> 대장 있음 {dg.get('titled')} -> 빌라 {dg.get('villas')} | 용도 상위 {top}")
+                    for v in vlist:
                         lw = lu_umd.get((v["sgg"], v["umd"]), lu_sgg.get(v["sgg"], np.nan))
                         rec = {"zone": z["zone"], "src": z["src"], "mode": mode, "date": "", "umd": v["umd"], "jibun": v["jibun"],
                                "name": v["name"], "price": np.nan, "area": v["area"], "land_ar": v["land_ar"], "hh": v["hh"],
