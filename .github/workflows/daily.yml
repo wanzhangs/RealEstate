@@ -26,7 +26,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60      # 실거래 API 장애 시에도 커밋·리포트까지 가도록 여유 (재개발 단계는 따로 10분 상한)
     steps:
       - uses: actions/checkout@v5
         with:
@@ -54,7 +54,7 @@ jobs:
           python -m aptscreen daily 2>&1 | tee run.log
       - name: 재개발 업사이드 (지난 계산 실패·7일 경과 시에만)
         continue-on-error: true
-        timeout-minutes: 20
+        timeout-minutes: 10      # 넘으면 이 단계만 끊고 커밋·리포트는 진행
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}

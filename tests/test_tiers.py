@@ -230,6 +230,11 @@ def test_zone_villas_from_building_register():
             return [{"mainPurpsCdNm": "제2종근린생활시설", "etcPurps": "사무소", "platArea": "300"}]   # 빌라 아님 -> 제외
 
     C = {**RV.DEFAULT, "zone_radius_m": 100, "grid_m": 50}
+    iv = lambda **k: RV.is_villa(k, C)  # noqa: E731
+    assert iv(mainPurpsCdNm="공동주택", etcPurps="공동주택", hhldCnt="6", grndFlrCnt="4")          # 용도에 '다세대'가 없어도 4층 이하 공동주택
+    assert not iv(mainPurpsCdNm="공동주택", etcPurps="공동주택", hhldCnt="300", grndFlrCnt="15")   # 아파트 동
+    assert not iv(mainPurpsCdNm="공동주택", etcPurps="공동주택(경비실)", grndFlrCnt="1")
+    assert not iv(mainPurpsCdNm="공동주택", etcPurps="아파트", hhldCnt="40", grndFlrCnt="4")
     b = B()
     v = RV.zone_villas({"lat": 37.5, "lon": 127.0}, K(), b, C, {})
     assert len(v) == 1 and len(b.calls) == 2                          # 같은 지번은 한 번만 조회

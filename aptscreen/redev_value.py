@@ -305,6 +305,18 @@ def scenario(price, land_ar, area, build_year, land_won, newp, years, cfg) -> li
     return out
 
 
+def is_villa(x: dict, C: dict) -> bool:
+    """다세대·연립 판정. 대장에 '다세대/연립'이 적혀 있거나, 주용도 공동주택인데 아파트가 아니고 4층 이하(법상 다세대·연립 기준)이며 세대가 있는 건물."""
+    from .bldg import _f
+    txt = f"{x.get('mainPurpsCdNm', '')} {x.get('etcPurps', '')}"
+    if any(w in txt for w in C["villa_words"]):
+        return True
+    if "공동주택" not in str(x.get("mainPurpsCdNm", "")) or "아파트" in txt or any(w in txt for w in ("경비", "주차", "관리", "기계", "전기")):
+        return False
+    fl = _f(x.get("grndFlrCnt"))
+    return bool((_f(x.get("hhldCnt")) or _f(x.get("hoCnt"))) and fl is not None and fl <= 4)
+
+
 def zone_villas(z, kakao, bldg, C, names: dict, diag: dict | None = None) -> list[dict]:
     """건축물대장 근사: 구역 중심 반경 안 격자점의 지번 -> 표제부에서 다세대·연립 건물 -> 세대 단위 대지지분·전용 근사."""
     from .bldg import _f
@@ -341,7 +353,7 @@ def zone_villas(z, kakao, bldg, C, names: dict, diag: dict | None = None) -> lis
         for x in rows:
             k = f"{x.get('mainPurpsCdNm', '')}/{str(x.get('etcPurps', ''))[:12]}"
             D["purposes"][k] = D["purposes"].get(k, 0) + 1
-        vs = [x for x in rows if any(w in f"{x.get('mainPurpsCdNm', '')} {x.get('etcPurps', '')}" for w in C["villa_words"])]
+        vs = [x for x in rows if is_villa(x, C)]
         if not vs:
             continue
         D["villas"] += 1
