@@ -1,9 +1,9 @@
 {
  "ok": true,
- "zones": 4,
- "trades": 3,
+ "zones": 10,
+ "trades": 13,
  "with_upside": 0,
- "with_breakeven": 2,
+ "with_breakeven": 7,
  "mode": "건축물대장 근사",
  "errors": [
   "연립다세대 실거래: 403 Client Error: Forbidden for url: https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade?serviceKey=***&LAWD_CD=28237&",
