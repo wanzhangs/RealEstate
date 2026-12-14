@@ -61,6 +61,7 @@ jobs:
           VWORLD_KEY: ${{ secrets.VWORLD_KEY }}
           KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
           PYTHONUNBUFFERED: "1"
+          REDEV_BUDGET_S: "300"     # 일일 실행 40분 제한 보호 (건축물대장 근사는 캐시로 매 실행 이어서)
         run: python -m aptscreen redev-value --if-stale && python -m aptscreen report
       - name: 실패 원인 기록 (실행 기록에서 바로 보이게)
         if: failure()

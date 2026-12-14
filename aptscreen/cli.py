@@ -407,11 +407,12 @@ def cmd_redev_value(ctx: Ctx, a):
         try:
             old = _j.loads(sp.read_text(encoding="utf-8"))
             age = (pd.Timestamp(TR.today()) - pd.Timestamp(old.get("date", "2000-01-01"))).days
-            if old.get("ok") and age < 7:
+            if old.get("ok") and age < 7 and old.get("mode", "실거래") == "실거래" and not any("시간 예산" in str(x) for x in old.get("errors") or []):
                 print(f"재개발 업사이드: 최근 계산({old.get('date')}) 유효 -> 생략")
                 return
         except (OSError, ValueError):
             pass
+        # 건축물대장 근사 중이면 매일 다시 시도: 연립다세대 API가 열리면 바로 실거래 방식으로 바뀌고, 조회는 캐시라 빠름
     import json as _json
     import traceback
     out = Path(ctx.cfg["paths"]["data"]) / "redev_value"

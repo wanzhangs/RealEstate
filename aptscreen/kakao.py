@@ -80,6 +80,16 @@ class Kakao:
                 return doc.get("code", "")
         return ""
 
+    def jibun_at(self, x: float, y: float) -> dict | None:
+        """좌표의 지번 주소 -> {umd, jibun} (coord2address). 도로·하천 등 지번 없으면 None."""
+        d = self._get("/v2/local/geo/coord2address.json", {"x": round(x, 6), "y": round(y, 6)}, "kakao")
+        for doc in d.get("documents") or []:
+            a = doc.get("address") or {}
+            if a.get("main_address_no"):
+                j = ("산" if a.get("mountain_yn") == "Y" else "") + str(a["main_address_no"]) + (f"-{a['sub_address_no']}" if a.get("sub_address_no") not in (None, "", "0") else "")
+                return {"umd": a.get("region_3depth_name", ""), "jibun": j}
+        return None
+
     # ---- 도보 경로 (1,000건/일)
     def walk(self, x1: float, y1: float, x2: float, y2: float) -> tuple[int, int] | None:
         """(거리 m, 시간 초) 또는 경로 없음이면 None."""

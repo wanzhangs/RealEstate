@@ -11,6 +11,11 @@
 자료: 국토부 연립다세대 매매 실거래(대지권면적 포함)·토지 매매 실거래(DATA_GO_KR_KEY),
       (브이월드 공시지가는 GitHub Actions 해외 IP 차단으로 쓰지 않음 -> 토지 실거래 단가로 대체),
       아파트 매매 실거래 캐시(신축 시세), 정비구역(data/redev.csv), 도심복합 구역 시드(data/gongju_zones.csv).
+빌라 실거래(연립다세대 API)를 못 받으면(403 등) '건축물대장 근사'로 대신:
+  구역 반경 안 격자점 -> 지번(카카오) -> 건축물대장 표제부의 다세대·연립 건물 -> 세대당 대지지분 = 대지면적 ÷ 세대수,
+  세대당 전용 ≈ 연면적 ÷ 세대수 x 0.8. 매수가가 없으므로 업사이드 % 대신 '손익분기 매수가'를 보여준다.
+  손익분기 매수가 = (신축 시세 - 분담금) ÷ (1 + 취득세율 + 금리 x 잔여기간)  -> 이보다 싸게 사야 남음.
+  API가 다시 열리면 자동으로 실거래 방식(업사이드 %)으로 돌아간다 (두 방식 모두 손익분기 매수가는 계산).
 한계: 구역 경계가 없어 '구역 중심 반경 r 안 지번'으로 근사. 권리산정기준일·현금청산 여부는 구역별 확인 필요.
 """
 from __future__ import annotations
@@ -46,6 +51,10 @@ DEFAULT = {
     "acq_tax": 0.011, "fin_rate": 0.04,
     "princess_mult": {"apt": 1.85, "house": 2.50},
     "new_build_years": 7,         # 신축 = 준공 n년 이내
+    "grid_m": 50,                 # 건축물대장 근사: 구역 반경 안 격자 간격
+    "excl_ratio": 0.8,            # 연면적 -> 전용면적 근사 비율
+    "villa_words": ["다세대", "연립"],
+    "budget_s": 600,              # 실행당 시간 예산 (건축물대장 근사는 구역당 조회가 많음, 결과는 캐시)
 }
 YEARS = {"구역지정": 9, "추진위": 8, "조합설립": 6.5, "사업시행인가": 5, "관리처분": 3.5, "착공·이주": 2.5}
 
@@ -283,12 +292,57 @@ def scenario(price, land_ar, area, build_year, land_won, newp, years, cfg) -> li
         nb = newp * cfg["new_price_adj"][i]
         member = nb * cfg["member_discount"][i]
         burden = member - jj
-        total = price + burden + price * cfg["acq_tax"] + price * cfg["fin_rate"] * years
-        up = nb - total
-        ratio = up / total if total > 0 else np.nan
-        ann = (1 + ratio) ** (1 / years) - 1 if ratio == ratio and ratio > -1 else np.nan
+        be = (nb - burden) / (1 + cfg["acq_tax"] + cfg["fin_rate"] * years)    # 손익분기 매수가: 이보다 싸게 사야 남음
+        if price == price and price:
+            total = price + burden + price * cfg["acq_tax"] + price * cfg["fin_rate"] * years
+            up = nb - total
+            ratio = up / total if total > 0 else np.nan
+            ann = (1 + ratio) ** (1 / years) - 1 if ratio == ratio and ratio > -1 else np.nan
+        else:
+            total = up = ratio = ann = np.nan
         out.append({"sc": name, "jongjeon": jj, "member": member, "burden": burden, "total": total, "upside": up,
-                    "ratio": ratio, "annual": ann})
+                    "ratio": ratio, "annual": ann, "breakeven": be})
+    return out
+
+
+def zone_villas(z, kakao, bldg, C, names: dict) -> list[dict]:
+    """건축물대장 근사: 구역 중심 반경 안 격자점의 지번 -> 표제부에서 다세대·연립 건물 -> 세대 단위 대지지분·전용 근사."""
+    from .bldg import _f
+    r, step = C["zone_radius_m"], C["grid_m"]
+    lat0, lon0 = float(z["lat"]), float(z["lon"])
+    dlat, dlon = step / 111000, step / (111000 * math.cos(math.radians(lat0)))
+    n = int(r // step)
+    lots = {}
+    for i in range(-n, n + 1):
+        for j in range(-n, n + 1):
+            if (i * step) ** 2 + (j * step) ** 2 > r * r:
+                continue
+            x, y = lon0 + j * dlon, lat0 + i * dlat
+            a = kakao.jibun_at(x, y)
+            if not a:
+                continue
+            b = kakao.b_code(x, y)
+            if b:
+                lots.setdefault((b, a["jibun"]), a["umd"])
+    out = []
+    for (b, jb), umd in lots.items():
+        from .bldg import split_jibun
+        plat, bun, ji = split_jibun(jb)
+        if not bun:
+            continue
+        rows = bldg._get("getBrTitleInfo", {"sigunguCd": b[:5], "bjdongCd": b[5:10], "platGbCd": plat, "bun": bun, "ji": ji})
+        vs = [x for x in rows if any(w in f"{x.get('mainPurpsCdNm', '')} {x.get('etcPurps', '')}" for w in C["villa_words"])]
+        if not vs:
+            continue
+        hh = sum(_f(x.get("hhldCnt")) or _f(x.get("hoCnt")) or 0 for x in vs)
+        plat_ar = max(_f(x.get("platArea")) or 0 for x in vs)
+        tot = sum(_f(x.get("totArea")) or 0 for x in vs)
+        apr = sorted(str(x.get("useAprDay") or "")[:4] for x in vs if x.get("useAprDay"))
+        if not hh or not plat_ar:
+            continue
+        out.append({"sgg": b[:5], "umd": umd, "jibun": jb, "name": str(vs[0].get("bldNm") or ""), "hh": hh,
+                    "land_ar": plat_ar / hh, "area": tot / hh * C["excl_ratio"] if tot else np.nan,
+                    "build_year": apr[0] if apr else ""})
     return out
 
 
@@ -301,6 +355,9 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
         return {"ok": False, "msg": "DATA_GO_KR_KEY 없음"}
     rh = RHTrade(key, kv, cache_dir)
     ld = LandTrade(key, kv, cache_dir)
+    from .bldg import Bldg
+    bl = Bldg(key, kv, (cfg.get("quota") or {}).get("bldg_daily", 9000))
+    rh_off = False          # 연립다세대 API 거부(403 등) -> 이번 실행은 건축물대장 근사로
     sigungu = pd.read_csv(data_dir / "sigungu.csv", dtype={"code": str}, encoding="utf-8-sig")
     zones = load_zones(data_dir)
     if zones.empty:
@@ -325,8 +382,14 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
     apt_memo: dict = {}
     errs: list = []
     names = dict(zip(sigungu["code"], sigungu["name"]))
+    import time as _t
+    deadline = _t.time() + float(os.environ.get("REDEV_BUDGET_S") or C.get("budget_s", 600))
     try:
         for _, z in zones.iterrows():
+            if _t.time() > deadline:   # 조회 결과는 캐시에 남으므로 다음 실행이 이어서 빨리 지나감
+                log(f"  [알림] 시간 예산 소진 -> 구역 {len(zrows)}곳까지만, 다음 실행에서 이어서")
+                errs.append("시간 예산 소진: 일부 구역만 계산")
+                break
             sggs = sgg_codes(sigungu, str(z.get("sido", "")), str(z.get("sigungu", "")))
             if not sggs:
                 continue
@@ -348,16 +411,41 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
             try:
                 for s in sggs:
                     for ym in yms:
-                        tr.extend(rh.month(s, ym, ym in recent))
                         lt.extend(ld.month(s, ym, ym in recent))
             except (requests.RequestException, RuntimeError) as e:
-                errs.append(redact(f"{z['zone']}: 연립다세대 실거래 {str(e)[:200]}"))
-                if len(errs) >= 3 and len({x.split(': ', 1)[1] for x in errs[-3:]}) == 1:
-                    log(f"  [중단] 같은 오류 반복: {e}")
-                    break
-                continue
+                errs.append(redact(f"{z['zone']}: 토지 실거래 {str(e)[:200]}"))
+            if not rh_off:
+                try:
+                    for s in sggs:
+                        for ym in yms:
+                            tr.extend(rh.month(s, ym, ym in recent))
+                except (requests.RequestException, RuntimeError) as e:
+                    msg = redact(str(e)[:200])
+                    errs.append(f"연립다세대 실거래: {msg}")
+                    if "403" in msg or "401" in msg or "신청" in msg:
+                        rh_off = True
+                        log("  [알림] 연립다세대 실거래 API 거부 -> 건축물대장 근사(손익분기 매수가)로 계산")
+                    tr = []
             lu_umd, lu_sgg = land_unit_prices(lt)
+            mode = "실거래" if tr else "건축물대장 근사"
             near = []
+            if not tr:
+                try:
+                    for v in zone_villas(z, kakao, bl, C, names):
+                        lw = lu_umd.get((v["sgg"], v["umd"]), lu_sgg.get(v["sgg"], np.nan))
+                        rec = {"zone": z["zone"], "src": z["src"], "mode": mode, "date": "", "umd": v["umd"], "jibun": v["jibun"],
+                               "name": v["name"], "price": np.nan, "area": v["area"], "land_ar": v["land_ar"], "hh": v["hh"],
+                               "build_year": v["build_year"], "land_won_m2": lw,
+                               "land_src": "동" if (v["sgg"], v["umd"]) in lu_umd else "시군구" if v["sgg"] in lu_sgg else "",
+                               "new84": newp, "years": yrs, "after_base_date": False}
+                        if lw == lw and newp == newp:
+                            for sc in scenario(np.nan, v["land_ar"], v["area"], v["build_year"], lw, newp, yrs, C):
+                                rec.update({f"{k}_{sc['sc']}": val for k, val in sc.items() if k != "sc"})
+                        near.append(rec)
+                except QuotaExceeded:
+                    raise
+                except Exception as e:  # noqa: BLE001
+                    errs.append(redact(f"{z['zone']}: 건축물대장 근사 {type(e).__name__} {str(e)[:150]}"))
             for t in tr:
                 if t["cancelled"] or t["direct"] or not t["price"] or not t["land_ar"]:
                     continue
@@ -368,7 +456,7 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
                     continue
                 lw = lu_umd.get((t["sgg"], t["umd"]), lu_sgg.get(t["sgg"], np.nan))   # 원/㎡
                 lw_src = "동" if (t["sgg"], t["umd"]) in lu_umd else "시군구" if t["sgg"] in lu_sgg else ""
-                rec = {"zone": z["zone"], "src": z["src"], "date": t["date"], "umd": t["umd"], "jibun": t["jibun"], "name": t["name"],
+                rec = {"zone": z["zone"], "src": z["src"], "mode": mode, "date": t["date"], "umd": t["umd"], "jibun": t["jibun"], "name": t["name"],
                        "price": t["price"], "area": t["area"], "land_ar": t["land_ar"], "build_year": t["build_year"],
                        "land_won_m2": lw, "land_src": lw_src,
                        "new84": newp, "years": yrs,
@@ -392,9 +480,13 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
                           "ratio_hi": d["ratio_낙관"].median() if "ratio_낙관" in d else np.nan,
                           "annual_med": d["annual_기준"].median() if "annual_기준" in d else np.nan,
                           "land_won_m2_med": d["land_won_m2"].median() if len(d) else np.nan,
-                          "cash_risk": int(d["after_base_date"].sum()) if len(d) else 0,
+                          "mode": mode,
+                          "be_lo": d["breakeven_보수"].median() if "breakeven_보수" in d else np.nan,
+                          "be_med": d["breakeven_기준"].median() if "breakeven_기준" in d else np.nan,
+                          "be_hi": d["breakeven_낙관"].median() if "breakeven_낙관" in d else np.nan,
+                          "cash_risk": int(d["after_base_date"].sum()) if len(d) and mode == "실거래" else 0,
                           "base_date": z.get("base_date", "")})
-            log(f"  {z['zone']}: 거래 {len(d)}건, 신축84 {newp if newp == newp else '-'}만원, 업사이드(기준) {zrows[-1]['ratio_med']}")
+            log(f"  {z['zone']}: [{mode}] {'거래' if mode == '실거래' else '빌라 건물'} {len(d)}건, 손익분기(기준) {zrows[-1]['be_med']}, 신축84 {newp if newp == newp else '-'}만원, 업사이드(기준) {zrows[-1]['ratio_med']}")
     except QuotaExceeded as e:
         log(f"  [알림] {e} 한도 -> 받은 만큼 저장, 다음 실행에서 이어서")
     out = data_dir / "redev_value"
@@ -402,4 +494,5 @@ def run(cfg: dict, kv: KV, kakao, data_dir: Path, cache_dir: Path, watch: pd.Dat
     pd.DataFrame(rows).to_csv(out / "trades.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(zrows).to_csv(out / "zones.csv", index=False, encoding="utf-8-sig")
     return {"ok": bool(zrows), "zones": len(zrows), "trades": len(rows), "with_upside": int(sum(1 for z in zrows if z["ratio_med"] == z["ratio_med"])),
-            "errors": errs[:5]}
+            "with_breakeven": int(sum(1 for z in zrows if z["be_med"] == z["be_med"])),
+            "mode": "건축물대장 근사" if rh_off else "실거래", "errors": errs[:5]}
