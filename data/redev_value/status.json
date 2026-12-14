@@ -1,14 +1,13 @@
 {
- "ok": false,
- "zones": 0,
- "trades": 0,
+ "ok": true,
+ "zones": 4,
+ "trades": 3,
  "with_upside": 0,
+ "with_breakeven": 2,
+ "mode": "건축물대장 근사",
  "errors": [
-  "부개5: 연립다세대 실거래 403 Client Error: Forbidden for url: https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade?serviceKey=***&LAWD_CD=28237&",
-  "갈산1: 연립다세대 실거래 403 Client Error: Forbidden for url: https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade?serviceKey=***&LAWD_CD=28237&",
-  "마포4-4: 연립다세대 실거래 403 Client Error: Forbidden for url: https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade?serviceKey=***&LAWD_CD=11440&",
-  "마포2-1: 연립다세대 실거래 403 Client Error: Forbidden for url: https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade?serviceKey=***&LAWD_CD=11440&",
-  "마포1-1: 연립다세대 실거래 403 Client Error: Forbidden for url: https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade?serviceKey=***&LAWD_CD=11440&"
+  "연립다세대 실거래: 403 Client Error: Forbidden for url: https://apis.data.go.kr/1613000/RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade?serviceKey=***&LAWD_CD=28237&",
+  "시간 예산 소진: 일부 구역만 계산"
  ],
  "date": "2026-12-14"
 }
