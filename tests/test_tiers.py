@@ -235,6 +235,7 @@ def test_zone_villas_from_building_register():
     assert not iv(mainPurpsCdNm="공동주택", etcPurps="공동주택", hhldCnt="300", grndFlrCnt="15")   # 아파트 동
     assert not iv(mainPurpsCdNm="공동주택", etcPurps="공동주택(경비실)", grndFlrCnt="1")
     assert not iv(mainPurpsCdNm="공동주택", etcPurps="아파트", hhldCnt="40", grndFlrCnt="4")
+    assert not iv(mainPurpsCdNm="공동주택", etcPurps="공동주택", bldNm="두산아파트", hhldCnt="17", grndFlrCnt="4")
     b = B()
     v = RV.zone_villas({"lat": 37.5, "lon": 127.0}, K(), b, C, {})
     assert len(v) == 1 and len(b.calls) == 2                          # 같은 지번은 한 번만 조회

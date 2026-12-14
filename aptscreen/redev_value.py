@@ -311,7 +311,8 @@ def is_villa(x: dict, C: dict) -> bool:
     txt = f"{x.get('mainPurpsCdNm', '')} {x.get('etcPurps', '')}"
     if any(w in txt for w in C["villa_words"]):
         return True
-    if "공동주택" not in str(x.get("mainPurpsCdNm", "")) or "아파트" in txt or any(w in txt for w in ("경비", "주차", "관리", "기계", "전기")):
+    if "공동주택" not in str(x.get("mainPurpsCdNm", "")) or "아파트" in txt or "아파트" in str(x.get("bldNm", "")) \
+            or any(w in txt for w in ("경비", "주차", "관리", "기계", "전기")):
         return False
     fl = _f(x.get("grndFlrCnt"))
     return bool((_f(x.get("hhldCnt")) or _f(x.get("hoCnt"))) and fl is not None and fl <= 4)
@@ -358,13 +359,17 @@ def zone_villas(z, kakao, bldg, C, names: dict, diag: dict | None = None) -> lis
             continue
         D["villas"] += 1
         hh = sum(_f(x.get("hhldCnt")) or _f(x.get("hoCnt")) or 0 for x in vs)
+        hh_all = sum(_f(x.get("hhldCnt")) or _f(x.get("hoCnt")) or 0 for x in rows)   # 같은 필지의 모든 세대가 대지를 나눠 가짐
         plat_ar = max(_f(x.get("platArea")) or 0 for x in vs)
         tot = sum(_f(x.get("totArea")) or 0 for x in vs)
         apr = sorted(str(x.get("useAprDay") or "")[:4] for x in vs if x.get("useAprDay"))
         if not hh or not plat_ar:
             continue
+        la = plat_ar / max(hh, hh_all)
+        if la > C.get("max_land_ar", 100):      # 세대당 대지지분 100㎡ 초과 = 대단지 필지·자료 이상 -> 제외
+            continue
         out.append({"sgg": b[:5], "umd": umd, "jibun": jb, "name": str(vs[0].get("bldNm") or ""), "hh": hh,
-                    "land_ar": plat_ar / hh, "area": tot / hh * C["excl_ratio"] if tot else np.nan,
+                    "land_ar": la, "area": tot / hh * C["excl_ratio"] if tot else np.nan,
                     "build_year": apr[0] if apr else ""})
     return out
 
