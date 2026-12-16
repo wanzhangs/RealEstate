@@ -1,7 +1,7 @@
 {
- "run_at": "2026-12-16 09:16",
- "new_sale": 348,
- "new_rent": 1076,
+ "run_at": "2026-12-16 18:34",
+ "new_sale": 0,
+ "new_rent": 0,
  "lots": 3123,
  "runner": "github",
  "redev": {
