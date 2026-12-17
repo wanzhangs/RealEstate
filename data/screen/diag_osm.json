@@ -1,1 +1,1 @@
-{"date": "2026-12-17", "todo": 400, "done": 18, "calls": 38, "known": 1090, "total": 2935, "stopped": false, "last_error": "maps.mail.ru: 504 Server Error: Gateway Timeout for url: https://maps.mail.ru/osm/tools/overpass/api/interpreter"}
+{"date": "2026-12-17", "todo": 400, "done": 11, "calls": 53, "known": 1101, "total": 2935, "stopped": false, "last_error": "overpass.kumi.systems: Expecting value: line 1 column 1 (char 0)"}
