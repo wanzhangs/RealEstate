@@ -1,1 +1,1 @@
-{"date": "2026-12-18", "done": 9, "known": 347, "total": 2935, "fails": 8, "last_error": "overpass.private.coffee: Expecting value: line 1 column 1 (char 0)", "source": "OpenStreetMap"}
+{"date": "2026-12-18", "done": 10, "known": 357, "total": 2935, "fails": 3, "last_error": "overpass.private.coffee: Expecting value: line 1 column 1 (char 0)", "source": "OpenStreetMap"}
