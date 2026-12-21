@@ -1,1 +1,1 @@
-{"date": "2026-12-20", "done": 0, "known": 424, "total": 2752, "fails": 14, "last_error": "HTTPSConnectionPool(host='dapi.kakao.com', port=443): Max retries exceeded with url: /v2/local/search/category.json?category_group_code=SW8&x=127.0366", "source": "OpenStreetMap"}
+{"date": "2026-12-21", "done": 0, "known": 424, "total": 2752, "fails": 15, "last_error": "HTTPSConnectionPool(host='dapi.kakao.com', port=443): Max retries exceeded with url: /v2/local/search/category.json?category_group_code=SW8&x=127.0259", "source": "OpenStreetMap"}
