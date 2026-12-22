@@ -1,1 +1,1 @@
-{"date": "2026-12-22", "done": 0, "known": 443, "total": 2752, "fails": 9, "last_error": "HTTPSConnectionPool(host='dapi.kakao.com', port=443): Max retries exceeded with url: /v2/local/search/category.json?category_group_code=SW8&x=127.0648", "source": "OpenStreetMap"}
+{"date": "2026-12-22", "done": 12, "known": 455, "total": 2752, "fails": 12, "last_error": "overpass-api.de: 502 Server Error: Bad Gateway for url: https://overpass-api.de/api/interpreter", "source": "OpenStreetMap"}
