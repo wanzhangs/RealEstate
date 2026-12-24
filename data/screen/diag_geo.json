@@ -1,1 +1,1 @@
-{"date": "2026-12-24", "done": 30, "known": 490, "total": 2752, "fails": 1, "last_error": "overpass.private.coffee: 504 Server Error: Gateway Time-out for url: https://overpass.private.coffee/api/interpreter", "source": "OpenStreetMap"}
+{"date": "2026-12-24", "done": 13, "known": 503, "total": 2752, "fails": 5, "last_error": "overpass.private.coffee: HTTPSConnectionPool(host='overpass.private.coffee', port=443): Read timed out. (read timeout=40)", "source": "OpenStreetMap"}
