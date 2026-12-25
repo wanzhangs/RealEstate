@@ -1,1 +1,1 @@
-{"date": "2026-12-25", "todo": 290, "done": 12, "calls": 27, "known": 1362, "total": 2752, "stopped": false, "last_error": "overpass.private.coffee: HTTPSConnectionPool(host='overpass.private.coffee', port=443): Read timed out. (read timeout=40)"}
+{"date": "2026-12-25", "todo": 278, "done": 28, "calls": 75, "known": 1390, "total": 2752, "stopped": false, "last_error": "overpass.private.coffee: 429 Client Error: Too Many Requests for url: https://overpass.private.coffee/api/interpreter"}

@@ -1,1 +1,1 @@
-{"date": "2026-12-25", "done": 21, "known": 524, "total": 2752, "fails": 2, "last_error": "overpass.private.coffee: 504 Server Error: Gateway Timeout for url: https://overpass.private.coffee/api/interpreter", "source": "OpenStreetMap"}
+{"date": "2026-12-25", "done": 0, "known": 524, "total": 2752, "fails": 15, "last_error": "HTTPSConnectionPool(host='dapi.kakao.com', port=443): Max retries exceeded with url: /v2/local/search/category.json?category_group_code=SW8&x=126.6649", "source": "OpenStreetMap"}
