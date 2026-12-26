@@ -1,1 +1,1 @@
-{"date": "2026-12-26", "todo": 250, "done": 45, "calls": 54, "known": 1435, "total": 2752, "stopped": false, "last_error": "overpass.private.coffee: 504 Server Error: Gateway Timeout for url: https://overpass.private.coffee/api/interpreter"}
+{"date": "2026-12-26", "todo": 205, "done": 47, "calls": 83, "known": 1482, "total": 2752, "stopped": false, "last_error": "overpass-api.de: HTTPSConnectionPool(host='overpass-api.de', port=443): Max retries exceeded with url: /api/interpreter (Caused by NewConnectionError(\"HTTPSConnection("}

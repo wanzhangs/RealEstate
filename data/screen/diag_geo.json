@@ -1,1 +1,1 @@
-{"date": "2026-12-26", "done": 75, "known": 599, "total": 2752, "fails": 0, "last_error": "", "source": "OpenStreetMap"}
+{"date": "2026-12-26", "done": 0, "known": 599, "total": 2752, "fails": 15, "last_error": "HTTPSConnectionPool(host='dapi.kakao.com', port=443): Max retries exceeded with url: /v2/local/search/category.json?category_group_code=SW8&x=127.0280", "source": "OpenStreetMap"}
