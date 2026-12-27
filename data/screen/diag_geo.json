@@ -1,1 +1,1 @@
-{"date": "2026-12-26", "done": 0, "known": 599, "total": 2752, "fails": 15, "last_error": "HTTPSConnectionPool(host='dapi.kakao.com', port=443): Max retries exceeded with url: /v2/local/search/category.json?category_group_code=SW8&x=127.0280", "source": "OpenStreetMap"}
+{"date": "2026-12-27", "done": 89, "known": 685, "total": 2715, "fails": 4, "last_error": "overpass.kumi.systems: 504 Server Error: Gateway Timeout for url: https://overpass.kumi.systems/api/interpreter", "source": "OpenStreetMap"}
