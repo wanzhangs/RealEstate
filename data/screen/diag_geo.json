@@ -1,1 +1,1 @@
-{"date": "2026-12-27", "done": 89, "known": 685, "total": 2715, "fails": 4, "last_error": "overpass.kumi.systems: 504 Server Error: Gateway Timeout for url: https://overpass.kumi.systems/api/interpreter", "source": "OpenStreetMap"}
+{"date": "2026-12-27", "done": 39, "known": 724, "total": 2715, "fails": 1, "last_error": "overpass-api.de: HTTPSConnectionPool(host='overpass-api.de', port=443): Read timed out. (read timeout=40)", "source": "OpenStreetMap"}

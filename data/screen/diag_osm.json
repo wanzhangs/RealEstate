@@ -1,1 +1,1 @@
-{"date": "2026-12-27", "todo": 157, "done": 115, "calls": 165, "known": 1579, "total": 2715, "stopped": false, "last_error": "overpass.private.coffee: 504 Server Error: Gateway Timeout for url: https://overpass.private.coffee/api/interpreter"}
+{"date": "2026-12-27", "todo": 42, "done": 42, "calls": 48, "known": 1621, "total": 2715, "stopped": false, "last_error": "overpass.kumi.systems: 504 Server Error: Gateway Timeout for url: https://overpass.kumi.systems/api/interpreter"}
