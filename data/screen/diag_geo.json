@@ -1,1 +1,1 @@
-{"date": "2026-12-28", "done": 74, "known": 798, "total": 2715, "fails": 0, "last_error": "", "source": "OpenStreetMap"}
+{"date": "2026-12-28", "done": 35, "known": 833, "total": 2715, "fails": 2, "last_error": "overpass-api.de: HTTPSConnectionPool(host='overpass-api.de', port=443): Read timed out. (read timeout=40)", "source": "OpenStreetMap"}
