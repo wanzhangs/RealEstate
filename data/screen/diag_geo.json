@@ -1,1 +1,1 @@
-{"date": "2026-12-31", "done": 72, "known": 1095, "total": 2715, "fails": 2, "last_error": "maps.mail.ru: 504 Server Error: Gateway Time-out for url: https://maps.mail.ru/osm/tools/overpass/api/interpreter", "source": "OpenStreetMap"}
+{"date": "2026-12-31", "done": 37, "known": 1132, "total": 2715, "fails": 3, "last_error": "overpass.private.coffee: 504 Server Error: Gateway Timeout for url: https://overpass.private.coffee/api/interpreter", "source": "OpenStreetMap"}
