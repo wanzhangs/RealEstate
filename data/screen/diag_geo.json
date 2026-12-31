@@ -1,1 +1,1 @@
-{"date": "2026-12-30", "done": 0, "known": 1023, "total": 2715, "fails": 15, "last_error": "HTTPSConnectionPool(host='dapi.kakao.com', port=443): Max retries exceeded with url: /v2/local/search/category.json?category_group_code=SW8&x=127.0766", "source": "OpenStreetMap"}
+{"date": "2026-12-31", "done": 72, "known": 1095, "total": 2715, "fails": 2, "last_error": "maps.mail.ru: 504 Server Error: Gateway Time-out for url: https://maps.mail.ru/osm/tools/overpass/api/interpreter", "source": "OpenStreetMap"}
